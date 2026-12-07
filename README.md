@@ -10,14 +10,14 @@ of the private `giantswarm/agent-memory` repository:
 
 | Component | What it is | Endpoint |
 |---|---|---|
-| [agentmemory](https://github.com/rohitg00/agentmemory) 0.9.32 | Memory server: captures sessions through hooks, recalls with hybrid search (BM25 + OpenAI embeddings + graph), team feed | `https://agentmemory.operations.awsprod.gigantic.io/agentmemory` |
-| [Cartographer](https://github.com/BeppeTemp/cartographer) v0.28.0 | Git-backed OKF markdown wiki served over MCP, with per-map write roles | `https://cartographer.operations.awsprod.gigantic.io/mcp/routed` |
+| [agentmemory](https://github.com/rohitg00/agentmemory) 0.9.35 | Memory server: captures sessions through hooks, recalls with hybrid search (BM25 + OpenAI embeddings + graph), team feed | `https://agentmemory.operations.awsprod.gigantic.io/agentmemory` |
+| [Cartographer](https://github.com/BeppeTemp/cartographer) v0.31.0 | Git-backed OKF markdown wiki served over MCP, with per-map write roles | `https://cartographer.operations.awsprod.gigantic.io/mcp/routed` |
 
 This is an experiment, not a supported app. No company content lives in this public
 repository: the sample is fetched on a laptop and written straight to the servers.
 
 ```
-Dockerfile                        agentmemory image: agentmemory 0.9.32, iii 0.25.0, state + http workers
+Dockerfile                        agentmemory image: agentmemory 0.9.35, iii 0.25.1, state + http workers
 helm/agent-mem-experiments/       one chart, one component per release (agentmemory | cartographer)
 scripts/agentmemory-smoke-test.sh end-to-end checks against an agentmemory server
 scripts/kb-bootstrap.sh           turns giantswarm/agent-mem-experiments-kb into a Cartographer KB (once)
@@ -78,8 +78,8 @@ that is expected in this PoC.
 ## First-time set-up (operator)
 
 1. **KB repository.** Add a deploy key with write access to `giantswarm/agent-mem-experiments-kb`,
-   then turn it into a KB on branch `kb` (needs the `cartographer` v0.28.0 binary from the
-   [release](https://github.com/BeppeTemp/cartographer/releases/tag/v0.28.0), checked against
+   then turn it into a KB on branch `kb` (needs the `cartographer` v0.31.0 binary from the
+   [release](https://github.com/BeppeTemp/cartographer/releases/tag/v0.31.0), checked against
    `sha256sums.txt`):
 
    ```bash
@@ -107,7 +107,7 @@ token. Keep both in 1Password; never commit them or paste them into a chat.
 
 ### agentmemory
 
-**Claude Code** (0.9.32 plugin). Stop any local agentmemory daemon first, then:
+**Claude Code** (0.9.35 plugin). Stop any local agentmemory daemon first, then:
 
 ```
 /plugin marketplace add rohitg00/agentmemory
@@ -126,7 +126,7 @@ When the plugin asks for its settings:
   "mcpServers": {
     "agentmemory": {
       "command": "npx",
-      "args": ["-y", "@agentmemory/mcp@0.9.32"],
+      "args": ["-y", "@agentmemory/mcp@0.9.35"],
       "env": {
         "AGENTMEMORY_URL": "https://agentmemory.operations.awsprod.gigantic.io",
         "AGENTMEMORY_SECRET": "<agentmemory secret>",

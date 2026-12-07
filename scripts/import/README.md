@@ -3,7 +3,7 @@
 Imports a screened sample of the private `giantswarm/agent-memory` repo (OKF v0.1
 markdown) into the two PoC memory systems:
 
-- an **agentmemory 0.9.32** server, over its REST API;
+- an **agentmemory** server (tested with 0.9.32; 0.9.35 keeps the same REST surface), over its REST API;
 - the **Cartographer** knowledge base `gs-memory`, a git repo of OKF markdown at
   `git@github.com:giantswarm/agent-mem-experiments-kb.git`.
 
@@ -79,7 +79,7 @@ Each memory is then shared with `POST /agentmemory/team/share` (`itemType: memor
 the content, links to other sampled files keep their repo-root path (`/topics/x.md`);
 links to files outside the sample become their label text.
 
-agentmemory 0.9.32 has no memory update endpoint. When you `remember` content that is more
+agentmemory (0.9.32 to 0.9.35) has no memory update endpoint. When you `remember` content that is more
 than 70% similar (word-set Jaccard) to a latest memory with the same `agentId` and
 `project`, the server supersedes that memory: it creates version n+1 and marks the old one
 `isLatest: false`. Reposting the same file would therefore create a new version each time,
