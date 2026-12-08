@@ -535,7 +535,7 @@
                         },
                         "model": {
                             "type": "string",
-                            "description": "LLM model (OPENAI_MODEL); agentmemory 0.9.32's default."
+                            "description": "LLM model (OPENAI_MODEL); agentmemory 0.9.35's default."
                         }
                     }
                 },
@@ -982,6 +982,10 @@
                 "enabled": {
                     "type": "boolean",
                     "description": "Render the cartographer component. The release `cartographer` sets it."
+                },
+                "feedbackDestination": {
+                    "type": "string",
+                    "description": "Where agents are told to send bug and idea reports (`feedback.destination`): github, off, or an https URL template with {title}. github would point agents at the public upstream tracker with text drafted from this KB, so it is off here."
                 },
                 "gitIdentity": {
                     "type": "string",

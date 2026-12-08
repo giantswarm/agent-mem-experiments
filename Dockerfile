@@ -23,11 +23,12 @@
 #   AGENTMEMORY_VERSION  package.json version
 #   III_VERSION          package.json "iii-sdk", hashes in src/cli/engine-install.ts
 #   STATE/HTTP hashes    COMPOSE_WORKER_VERSIONS in src/cli/compose-project.ts,
-#                        hashes in the iii-hq/workers release notes (WORKERS_BUILD)
+#                        hashes in the iii-hq/workers release notes of
+#                        state/v<x> and http/v<x> (WORKERS_BUILD)
 
-ARG AGENTMEMORY_VERSION=0.9.32
-ARG III_VERSION=0.25.0
-ARG WORKERS_BUILD=76a005d77a9c9f12067104ea5eb9f860e8590b5d
+ARG AGENTMEMORY_VERSION=0.9.35
+ARG III_VERSION=0.25.1
+ARG WORKERS_BUILD=a8ed4889f54cb34cb9ffdb6e44190484d90ba950
 
 # Downloads and checks only, so it runs on the build platform without emulation.
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS fetch
@@ -40,13 +41,13 @@ WORKDIR /fetch
 RUN set -eu; \
   case "${TARGETARCH:-amd64}" in \
     amd64) T=x86_64-unknown-linux-gnu; \
-      III_SHA=4c4d14063eb55d79663db553e960497731420df6d78eca3aafe670e2fbaba8e2; \
-      STATE_SHA=8dabdbf08abb356c64df3a48df1d04a1a6f6bcbc5d88b63562485068df0091d7; \
-      HTTP_SHA=9af3dc67977ad69eb7a77a6471772ac0fae7e7f293c08a7be5d6464afe7dd5a2 ;; \
+      III_SHA=0f486f0fb175013fdebd482735228a47de5fd5014d375a9720cb4f958341208a; \
+      STATE_SHA=dcbe2dbf51809be455361421625fc3f07995c5ec6103e8de42bf41830b51e61d; \
+      HTTP_SHA=f7959f90392338251e9a087b2bc004d9a53204ec7b08e9d913f8e29f0efb4569 ;; \
     arm64) T=aarch64-unknown-linux-gnu; \
-      III_SHA=5e52d4738a0beb609f4d32970d37be7c00d4848ee9d06300248498a00ea4bf0e; \
-      STATE_SHA=6dcfe91ffc7ec7892f11b6a0fbdb29ae4d939935c0ac1c955159f06acad4f502; \
-      HTTP_SHA=1703aa7ea408422dda2c91a8b037fc0cc0f7b8a1b95416bb5882b2f919b3e26f ;; \
+      III_SHA=5938c6d2f25df8e301c058ef0bcfc9f858840c8b77d3eff1fa1bc83f67bd136c; \
+      STATE_SHA=11327ae5ced04139b328afb972c3c6762540143300c48052eecab615ae28f1d3; \
+      HTTP_SHA=b6ef2dce652e3a5618b5ad709bcbf5219f10f62970c76701e592bb96ededdac4 ;; \
     *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
   esac; \
   W="https://github.com/iii-hq/workers/releases/download/build-${WORKERS_BUILD}"; \

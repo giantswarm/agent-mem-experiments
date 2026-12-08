@@ -40,7 +40,7 @@ data:
     cd "$DATA_DIR"
     exec iii compose --namespace agentmemory --up --file "$COMPOSE_DIR/worker-compose.yaml"
 
-  # Worker Compose manifest, modelled on what the 0.9.32 CLI generates.
+  # Worker Compose manifest, modelled on what the 0.9.35 CLI generates.
   # Secrets are not stored here: ${AGENTMEMORY_SECRET}, ${GEMINI_API_KEY} and ${OPENAI_API_KEY}
   # are interpolated by iii compose from the container environment.
   worker-compose.yaml: |

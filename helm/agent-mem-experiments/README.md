@@ -24,7 +24,7 @@ PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Cod
 | agentmemory.userId | string | `"shared"` |  |
 | agentmemory.llmProvider | string | `"openai"` | LLM provider: openai, gemini, or "" for none (no summaries, compression, consolidation). A key alone does not enable a provider since 0.9.32. |
 | agentmemory.embeddingProvider | string | `"openai"` | Embedding provider: openai, gemini (768 dims), or "" for BM25 + graph only. |
-| agentmemory.openai.model | string | `"gpt-5.6-luna"` | LLM model (OPENAI_MODEL); agentmemory 0.9.32's default. |
+| agentmemory.openai.model | string | `"gpt-5.6-luna"` | LLM model (OPENAI_MODEL); agentmemory 0.9.35's default. |
 | agentmemory.openai.embeddingModel | string | `"text-embedding-3-small"` | Embedding model (OPENAI_EMBEDDING_MODEL); text-embedding-3-small has 1536 dims. Changing it changes the vector size: memories embedded before are skipped by vector search. |
 | agentmemory.gemini.model | string | `"gemini-3.7-flash"` |  |
 | agentmemory.autoCompress | bool | `true` |  |
@@ -82,7 +82,7 @@ PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Cod
 | cartographer.enabled | bool | `false` | Render the cartographer component. The release `cartographer` sets it. |
 | cartographer.image.registry | string | `"ghcr.io"` |  |
 | cartographer.image.name | string | `"beppetemp/cartographer"` | Upstream image (third-party, not mirrored by Giant Swarm). |
-| cartographer.image.tag | string | `"v0.28.0"` | Release tag; never `latest`. |
+| cartographer.image.tag | string | `"v0.31.0"` | Release tag; never `latest`. |
 | cartographer.image.digest | string | `""` | Optional digest (`sha256:...`), appended as `<tag>@<digest>`. |
 | cartographer.image.pullPolicy | string | `"IfNotPresent"` |  |
 | cartographer.kb.name | string | `"gs-memory"` | KB name: the role rules, the clone directory and the credential file prefix (`<name>.ssh`). |
@@ -96,6 +96,7 @@ PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Cod
 | cartographer.credentials.existingSecret | string | `""` | Existing Secret mounted as the credentials directory: `default.ssh` (or `<kb>.ssh`), `known_hosts` with github.com's host keys, and `audit.key` (`openssl rand -hex 32`). |
 | cartographer.audit.mode | string | `"best_effort"` | `best_effort` logs a failed append and carries on; `required` refuses calls without the log. |
 | cartographer.updateCheck | bool | `false` | Daily GitHub lookup of the latest release, reported in /health. Renovate tracks the tag instead. |
+| cartographer.feedbackDestination | string | `"off"` | Where agents are told to send bug and idea reports (`feedback.destination`): github, off, or an https URL template with {title}. github would point agents at the public upstream tracker with text drafted from this KB, so it is off here. |
 | cartographer.ui.enabled | bool | `true` | Serve the read-only Atlas UI (`/ui/`) and its API (`/api/ui/v1`, token required). |
 | cartographer.ui.exposed | bool | `false` | Route `/ui` and `/api/ui` through the HTTPRoute. Needs `enabled`. |
 | cartographer.persistence.size | string | `"5Gi"` | Size of the data volume (KB clone, index, audit log). |

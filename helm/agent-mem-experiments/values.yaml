@@ -17,7 +17,7 @@ gateway:
       namespace: envoy-gateway-system
       sectionName: https
 
-# agentmemory 0.9.32 (https://github.com/rohitg00/agentmemory): iii Worker Compose
+# agentmemory 0.9.35 (https://github.com/rohitg00/agentmemory): iii Worker Compose
 # runtime with a Valkey native sidecar. Install as release `agentmemory`.
 agentmemory:
   # -- Render the agentmemory component.
@@ -44,7 +44,7 @@ agentmemory:
   # -- Embedding provider: openai, gemini (768 dims), or "" for BM25 + graph only.
   embeddingProvider: openai  # @schema enum: ["", openai, gemini]
   openai:
-    # -- LLM model (OPENAI_MODEL); agentmemory 0.9.32's default.
+    # -- LLM model (OPENAI_MODEL); agentmemory 0.9.35's default.
     model: gpt-5.6-luna
     # -- Embedding model (OPENAI_EMBEDDING_MODEL); text-embedding-3-small has 1536 dims.
     # Changing it changes the vector size: memories embedded before are skipped by vector search.
@@ -188,7 +188,7 @@ cartographer:
     # -- Upstream image (third-party, not mirrored by Giant Swarm).
     name: beppetemp/cartographer
     # -- Release tag; never `latest`.
-    tag: v0.28.0
+    tag: v0.31.0
     # -- Optional digest (`sha256:...`), appended as `<tag>@<digest>`.
     digest: ""
     pullPolicy: IfNotPresent
@@ -243,6 +243,11 @@ cartographer:
 
   # -- Daily GitHub lookup of the latest release, reported in /health. Renovate tracks the tag instead.
   updateCheck: false
+
+  # -- Where agents are told to send bug and idea reports (`feedback.destination`): github, off,
+  # or an https URL template with {title}. github would point agents at the public upstream
+  # tracker with text drafted from this KB, so it is off here.
+  feedbackDestination: "off"
 
   ui:
     # -- Serve the read-only Atlas UI (`/ui/`) and its API (`/api/ui/v1`, token required).

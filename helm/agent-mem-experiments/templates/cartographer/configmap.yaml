@@ -17,6 +17,8 @@ data:
     data: /data/kbs
     credentials_dir: /etc/cartographer-credentials
     update_check: {{ $c.updateCheck }}
+    feedback:
+      destination: {{ $c.feedbackDestination | quote }}
     web:
       enabled: {{ $c.ui.enabled }}
     audit:
