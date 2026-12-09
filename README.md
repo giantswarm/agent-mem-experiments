@@ -71,7 +71,8 @@ Maps mirror the source areas; teams are flat because a map is a top-level direct
 | `team-cabbage` | admin |
 
 Everyone reads the whole KB. Users and teams are values (`cartographer.auth.users`,
-`cartographer.auth.teams`); a new user needs a `TOKEN_<ID>` key and a restart.
+`cartographer.auth.teams`, set in workload-clusters-fleet); a new user needs a
+`TOKEN_<ID>` key and a restart, see [Enrolling Cartographer users](docs/enrollment.md).
 `log_append` (the session log) needs whole-KB access, so it is refused for non-admin tokens;
 that is expected in this PoC.
 
@@ -103,7 +104,8 @@ that is expected in this PoC.
 ## Connecting your agent (testers)
 
 You get two secrets privately: the agentmemory secret (shared) and your own Cartographer
-token. Keep both in 1Password; never commit them or paste them into a chat.
+token. Keep both in 1Password; never commit them or paste them into a chat. Admins create
+the token as described in [Enrolling Cartographer users](docs/enrollment.md).
 
 ### agentmemory
 
