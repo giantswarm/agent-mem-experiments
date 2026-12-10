@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Import a screened sample of giantswarm/agent-memory into agentmemory and Cartographer.
+"""Import giantswarm/agent-memory into agentmemory and Cartographer.
 
 Subcommands:
   fetch         download the listed files from the private source repo with `gh`
-  agentmemory   import the files into an agentmemory 0.9.32 server (idempotent)
+  agentmemory   import the files into an agentmemory server (idempotent)
   cartographer  import the files into a local clone of the Cartographer KB repo
+
+By default the files come from the screened list (sample-files.txt). With --all,
+every memory file of the source is taken instead: fetch lists the repo's tree, the
+other commands walk --src. Files under people/ and customers/ are refused unless
+--include-sensitive is given as well.
 
 The file list (sample-files.txt) is the only company-related data in this repo.
 Everything this script downloads or generates must stay outside of it: fetch and the
@@ -40,8 +45,16 @@ DEFAULT_LIST = SCRIPT_DIR / "sample-files.txt"
 SOURCE_REPO = "giantswarm/agent-memory"
 AGENT_ID = "agent-memory-import"
 PROJECT = SOURCE_REPO
+# Areas refused unless --include-sensitive: people/ (role mapping) and customers/.
 FORBIDDEN_AREAS = ("customers", "people")
 ALLOWED_AREAS = ("company", "topics", "teams")
+# Areas with one subfolder level -> (agentmemory concept prefix, Cartographer map prefix).
+# Cartographer maps are top-level only, so teams/<slug>/ becomes map team-<slug>.
+NESTED_AREAS = {"teams": "team", "customers": "customer"}
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+# Top-level dirs of the source repo that are tooling, not areas (agent-memory README).
+NON_AREA_DIRS = ("scripts",)
+SOURCE_COMMIT_FILE = ".agent-memory-source-commit"
 
 # OKF `type` -> agentmemory Memory.type (pattern|preference|architecture|bug|workflow|fact).
 # Anything else falls back to "fact", which is also the server's own fallback.
@@ -79,20 +92,23 @@ def warn(msg: str) -> None:
 # --------------------------------------------------------------------------- file list
 
 
-def validate_path(p: str) -> str | None:
+def validate_path(p: str, include_sensitive: bool = False) -> str | None:
     """Return a reason the path is refused, or None when it is acceptable."""
     if p.startswith("/") or "\\" in p:
         return "must be repo-relative with forward slashes"
     parts = p.split("/")
     if any(seg in ("", ".", "..") for seg in parts):
         return "must not contain empty, '.' or '..' segments"
-    if parts[0] in FORBIDDEN_AREAS:
-        return f"paths under {parts[0]}/ are never imported"
-    if parts[0] not in ALLOWED_AREAS:
-        return f"unknown area {parts[0]!r} (allowed: {', '.join(ALLOWED_AREAS)})"
-    if parts[0] == "teams" and len(parts) != 3:
-        return "team files must be teams/<slug>/<name>.md"
-    if parts[0] != "teams" and len(parts) != 2:
+    if parts[0] in FORBIDDEN_AREAS and not include_sensitive:
+        return f"paths under {parts[0]}/ are imported only with --include-sensitive"
+    if parts[0] not in ALLOWED_AREAS + FORBIDDEN_AREAS:
+        return f"unknown area {parts[0]!r} (allowed: {', '.join(ALLOWED_AREAS + FORBIDDEN_AREAS)})"
+    if parts[0] in NESTED_AREAS:
+        if len(parts) != 3:
+            return f"{parts[0]} files must be {parts[0]}/<slug>/<name>.md"
+        if not SLUG_RE.match(parts[1]):
+            return f"{parts[0]}/{parts[1]}/ is not kebab-case, so it cannot become a map name"
+    elif len(parts) != 2:
         return f"{parts[0]} files must be {parts[0]}/<name>.md"
     if not p.endswith(".md"):
         return "only .md files are imported"
@@ -101,7 +117,39 @@ def validate_path(p: str) -> str | None:
     return None
 
 
-def load_list(path: Path) -> tuple[list[str], list[tuple[str, str]]]:
+def select_paths(args: argparse.Namespace, src: Path | None = None) -> tuple[list[str], list[tuple[str, str]]]:
+    """The paths to import: the --list file, or with --all every memory file under src."""
+    if not args.all:
+        return load_list(Path(args.list), args.include_sensitive)
+    if src is None:
+        die("--all needs a source directory")
+    if not src.is_dir():
+        die(f"source dir not found: {src}")
+    found: list[str] = []
+    for f in sorted(src.rglob("*.md")):
+        rel = f.relative_to(src).as_posix()
+        top = rel.split("/")[0]
+        if top.startswith(".") or top in NON_AREA_DIRS or "/" not in rel:
+            continue  # dot-dirs, tooling, and root files such as README.md / index.md
+        if f.name == "index.md":
+            continue  # generated area indexes
+        found.append(rel)
+    return validate_paths(found, args.include_sensitive)
+
+
+def validate_paths(raw: list[str], include_sensitive: bool) -> tuple[list[str], list[tuple[str, str]]]:
+    accepted: list[str] = []
+    refused: list[tuple[str, str]] = []
+    for p in raw:
+        reason = validate_path(p, include_sensitive)
+        if reason:
+            refused.append((p, reason))
+        elif p not in accepted:
+            accepted.append(p)
+    return accepted, refused
+
+
+def load_list(path: Path, include_sensitive: bool = False) -> tuple[list[str], list[tuple[str, str]]]:
     """Read the file list. Returns (accepted paths, [(refused path, reason)])."""
     if not path.is_file():
         die(f"file list not found: {path}")
@@ -114,7 +162,7 @@ def load_list(path: Path) -> tuple[list[str], list[tuple[str, str]]]:
             continue
         if not line.endswith(".md"):
             line += ".md"
-        reason = validate_path(line)
+        reason = validate_path(line, include_sensitive)
         if reason:
             refused.append((line, reason))
             continue
@@ -127,13 +175,13 @@ def load_list(path: Path) -> tuple[list[str], list[tuple[str, str]]]:
 
 def area_of(path: str) -> str:
     parts = path.split("/")
-    return f"team:{parts[1]}" if parts[0] == "teams" else parts[0]
+    return f"{NESTED_AREAS[parts[0]]}:{parts[1]}" if parts[0] in NESTED_AREAS else parts[0]
 
 
 def map_of(path: str) -> str:
-    """Cartographer map for a source path: company, topics or team-<slug>."""
+    """Cartographer map for a source path: the area, or <prefix>-<slug> for a nested one."""
     parts = path.split("/")
-    return f"team-{parts[1]}" if parts[0] == "teams" else parts[0]
+    return f"{NESTED_AREAS[parts[0]]}-{parts[1]}" if parts[0] in NESTED_AREAS else parts[0]
 
 
 def kb_path_of(path: str) -> str:
@@ -326,6 +374,10 @@ LINK_RE = re.compile(
     r"\((?P<target>[^()\s]+(?:\([^()\s]*\))?)(?P<title>\s+\"[^\"]*\")?\)"
 )
 SINGLE_LINK_RE = re.compile(r"^\[(?P<label>.*)\]\((?P<target>[^()\s]+)\)$")
+# The href half of a link whose label LINK_RE cannot see on this line: a label that wraps
+# onto the previous line, or one that holds an inline code span. Only root-absolute
+# targets (/area/...) are handled, the source's own convention.
+LINK_TAIL_RE = re.compile(r"\]\((?P<target>/[^()\s]+)(?P<title>\s+\"[^\"]*\")?\)")
 
 
 def resolve_target(src_path: str, target: str) -> tuple[str, str] | None:
@@ -350,12 +402,14 @@ class LinkStats:
     plain: int = 0         # target outside the sample -> plain text
     external: int = 0      # http(s), mailto, anchors
     sensitive: int = 0     # target under customers/ or people/ (also made plain text)
+    unresolved: int = 0    # split link to a target outside the import, left as written
 
     def add(self, other: "LinkStats") -> None:
         self.kept += other.kept
         self.plain += other.plain
         self.external += other.external
         self.sensitive += other.sensitive
+        self.unresolved += other.unresolved
 
 
 def rewrite_links(text: str, src_path: str, sample: set[str], new_href, stats: LinkStats) -> str:
@@ -383,9 +437,32 @@ def rewrite_links(text: str, src_path: str, sample: set[str], new_href, stats: L
         for i, part in enumerate(parts):
             if i % 2 == 1:
                 continue
-            parts[i] = LINK_RE.sub(lambda m: _sub_link(m, src_path, sample, new_href, stats), part)
+            parts[i] = _sub_part(part, src_path, sample, new_href, stats)
         out_lines.append("".join(parts))
     return "\n".join(out_lines)
+
+
+def _sub_part(part: str, src_path: str, sample: set[str], new_href, stats: LinkStats) -> str:
+    """Rewrite whole links, and in the text between them the hrefs of split links."""
+    out: list[str] = []
+    pos = 0
+    for m in LINK_RE.finditer(part):
+        out.append(LINK_TAIL_RE.sub(lambda t: _sub_tail(t, src_path, sample, new_href, stats), part[pos:m.start()]))
+        out.append(_sub_link(m, src_path, sample, new_href, stats))
+        pos = m.end()
+    out.append(LINK_TAIL_RE.sub(lambda t: _sub_tail(t, src_path, sample, new_href, stats), part[pos:]))
+    return "".join(out)
+
+
+def _sub_tail(m: re.Match, src_path: str, sample: set[str], new_href, stats: LinkStats) -> str:
+    res = resolve_target(src_path, m.group("target"))
+    if res is None or res[0] not in sample:
+        # The label is out of reach, so the link cannot become plain text: keep it as written.
+        stats.unresolved += 1
+        warn(f"{src_path}: split link to {m.group('target')} is outside the import and stays as written")
+        return m.group(0)
+    stats.kept += 1
+    return f"]({new_href(*res)}{m.group('title') or ''})"
 
 
 def _sub_link(m: re.Match, src_path: str, sample: set[str], new_href, stats: LinkStats) -> str:
@@ -395,12 +472,12 @@ def _sub_link(m: re.Match, src_path: str, sample: set[str], new_href, stats: Lin
         stats.external += 1
         return m.group(0)
     rp, frag = res
-    if rp.split("/")[0] in FORBIDDEN_AREAS:
-        stats.sensitive += 1
     if rp in sample:
         stats.kept += 1
         return f"{m.group('bang')}[{m.group('label')}]({new_href(rp, frag)}{m.group('title') or ''})"
     stats.plain += 1
+    if rp.split("/")[0] in FORBIDDEN_AREAS:
+        stats.sensitive += 1
     return m.group("label")
 
 
@@ -442,20 +519,42 @@ def jaccard(a: set[str], b: set[str]) -> float:
 def cmd_fetch(args: argparse.Namespace) -> int:
     out = Path(args.out).expanduser()
     guard_outside_this_repo(out, "--out")
-    paths, refused = load_list(Path(args.list))
-    for p, why in refused:
-        print(f"refused  {p}: {why}", file=sys.stderr)
     if shutil.which("gh") is None:
         die("gh is not on PATH")
-    st = subprocess.run(["gh", "api", f"repos/{args.repo}", "-q", ".full_name"], capture_output=True, text=True)
+    st = subprocess.run(["gh", "api", f"repos/{args.repo}", "-q", ".default_branch"], capture_output=True, text=True)
     if st.returncode != 0:
         die(f"gh cannot read {args.repo} (run `gh auth login` with an account that can): {st.stderr.strip()[:200]}")
+    ref = args.ref or st.stdout.strip()
+    # Pin one commit, so every file comes from the same snapshot.
+    c = subprocess.run(["gh", "api", f"repos/{args.repo}/commits/{urllib.parse.quote(ref, safe='')}", "-q", ".sha"],
+                       capture_output=True, text=True)
+    if c.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", c.stdout.strip()):
+        die(f"cannot resolve {args.repo}@{ref}: {c.stderr.strip()[:200]}")
+    commit = c.stdout.strip()
+    if args.all:
+        t = subprocess.run(["gh", "api", f"repos/{args.repo}/git/trees/{commit}?recursive=1"], capture_output=True, text=True)
+        if t.returncode != 0:
+            die(f"cannot list the tree of {args.repo}@{commit[:12]}: {t.stderr.strip()[:200]}")
+        tree = json.loads(t.stdout)
+        if tree.get("truncated"):
+            die("the tree listing is truncated; fetch with a file list instead")
+        raw = []
+        for e in tree.get("tree", []):
+            rel = e.get("path", "")
+            top = rel.split("/")[0]
+            if (e.get("type") != "blob" or not rel.endswith(".md") or "/" not in rel
+                    or top.startswith(".") or top in NON_AREA_DIRS or rel.endswith("/index.md")):
+                continue
+            raw.append(rel)
+        paths, refused = validate_paths(sorted(raw), args.include_sensitive)
+    else:
+        paths, refused = load_list(Path(args.list), args.include_sensitive)
+    for p, why in refused:
+        print(f"refused  {p}: {why}", file=sys.stderr)
     out.mkdir(parents=True, exist_ok=True)
     ok, failed = 0, []
     for p in paths:
-        endpoint = f"repos/{args.repo}/contents/{urllib.parse.quote(p)}"
-        if args.ref:
-            endpoint += f"?ref={urllib.parse.quote(args.ref)}"
+        endpoint = f"repos/{args.repo}/contents/{urllib.parse.quote(p)}?ref={commit}"
         r = subprocess.run(
             ["gh", "api", "-H", "Accept: application/vnd.github.raw", endpoint],
             capture_output=True,
@@ -477,8 +576,9 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         ok += 1
+    (out / SOURCE_COMMIT_FILE).write_text(commit + "\n", encoding="utf-8")
     print("\n== fetch summary ==")
-    print(f"source repo      {args.repo}{'@' + args.ref if args.ref else ''}")
+    print(f"source repo      {args.repo}@{commit[:12]}{' (' + ref + ')' if ref else ''}")
     print(f"listed (valid)   {len(paths)}")
     print(f"refused          {len(refused)}")
     print(f"downloaded       {ok}")
@@ -608,7 +708,7 @@ def team_shared_ids(api: Api) -> set[str] | None:
 
 def cmd_agentmemory(args: argparse.Namespace) -> int:
     src = Path(args.src).expanduser()
-    paths, refused = load_list(Path(args.list))
+    paths, refused = select_paths(args, src)
     for p, why in refused:
         print(f"refused  {p}: {why}", file=sys.stderr)
     docs, missing, errors = load_docs(src, paths)
@@ -659,7 +759,7 @@ def cmd_agentmemory(args: argparse.Namespace) -> int:
     print(f"files loaded     {len(docs)} (listed {len(paths)}, missing {len(missing)}, invalid {len(errors)}, refused {len(refused)})")
     print(f"type mapping     {', '.join(f'{k}: {v}' for k, v in sorted(type_counts.items()))}")
     print(f"leading H1       dropped {h1_kinds['exact'] + h1_kinds['variant']} ({h1_kinds['exact']} same as title, {h1_kinds['variant']} reworded), none in {h1_kinds['']}")
-    print(f"links            kept {lstats.kept}, to plain text {lstats.plain} (customers/people {lstats.sensitive}), external {lstats.external}")
+    print(f"links            kept {lstats.kept}, to plain text {lstats.plain} (of them into customers/people {lstats.sensitive}), external {lstats.external}, split and unresolved {lstats.unresolved}")
     if docs:
         sizes = sorted(len(p["content"]) for _, p, _ in planned)
         print(f"content chars    min {sizes[0]}, median {sizes[len(sizes)//2]}, max {sizes[-1]}, total {sum(sizes)}")
@@ -814,8 +914,14 @@ def yaml_flow_item(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats) -> tuple[str, str]:
-    """Return (staged relative path, file text) for one source file."""
+def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats, source_ref: str = "main",
+                     titles: dict[str, str] | None = None) -> tuple[str, str]:
+    """Return (staged relative path, file text) for one source file.
+
+    `related` becomes a "Related pages" section of the body: Cartographer's link graph
+    reads links in the body only, so a page linked from frontmatter alone is an orphan.
+    `titles` maps source paths to titles, the label of each link."""
+    titles = titles or {}
     dest = kb_path_of(doc.path)
     dest_dir = posixpath.dirname(dest)
 
@@ -839,15 +945,15 @@ def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats) -> tuple[str,
             related_out.append(item.strip())
             continue
         rp, frag = res
-        if rp.split("/")[0] in FORBIDDEN_AREAS:
-            stats.sensitive += 1
         if label is None:
             label = posixpath.splitext(posixpath.basename(rp))[0]
         if rp in sample:
             stats.kept += 1
-            related_out.append(f"[{label}]({href(rp, frag)})")
+            related_out.append(f"[{titles.get(rp) or label}]({href(rp, frag)})")
         else:
             stats.plain += 1
+            if rp.split("/")[0] in FORBIDDEN_AREAS:
+                stats.sensitive += 1
             related_out.append(label)
 
     fields = dict(doc.fields)
@@ -856,8 +962,6 @@ def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats) -> tuple[str,
     keys = [k for k in FRONTMATTER_ORDER if k in fields] + [k for k in doc.raw_keys if k not in FRONTMATTER_ORDER]
     for k in keys:
         if k == "related":
-            if related_out:
-                lines.append("related: [" + ", ".join(yaml_flow_item(x) for x in related_out) + "]")
             continue
         v = fields[k]
         if k == "tags":
@@ -866,8 +970,10 @@ def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats) -> tuple[str,
             lines.append(f"{k}: [" + ", ".join(yaml_flow_item(str(x)) for x in v) + "]")
         else:
             lines.append(f"{k}: {yaml_scalar(str(v).strip())}")
-    lines.append(f"provenance: [{yaml_flow_item(f'https://github.com/{SOURCE_REPO}/blob/main/{doc.path}')}]")
+    lines.append(f"provenance: [{yaml_flow_item(f'https://github.com/{SOURCE_REPO}/blob/{source_ref}/{doc.path}')}]")
     lines.append("---")
+    if related_out:
+        body = body.rstrip("\n") + "\n\n## Related pages\n\n" + "\n".join(f"- {x}" for x in related_out) + "\n"
     text = "\n".join(lines) + "\n" + body
     if not text.endswith("\n"):
         text += "\n"
@@ -883,6 +989,23 @@ def github_slug(remote: str) -> str | None:
     return m.group(1) if m else None
 
 
+def source_commit(src: Path) -> str:
+    """The source commit the files come from: fetch's marker file, or HEAD of a clone."""
+    marker = src / SOURCE_COMMIT_FILE
+    if marker.is_file():
+        sha = marker.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha
+    r = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True)
+    sha = r.stdout.strip()
+    if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", sha):
+        dirty = subprocess.run(["git", "-C", str(src), "status", "--porcelain"], capture_output=True, text=True).stdout
+        if not dirty.strip():
+            return sha
+        warn("the source clone has local changes: provenance links point at main, not a commit")
+    return ""
+
+
 def cmd_cartographer(args: argparse.Namespace) -> int:
     src = Path(args.src).expanduser()
     clone = Path(args.kb_clone).expanduser().resolve()
@@ -891,14 +1014,14 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
     if shutil.which(binary) is None:
         die(f"cartographer binary {binary!r} not found on PATH")
     ver = subprocess.run([binary, "version"], capture_output=True, text=True).stdout.strip()
-    if not ver.startswith("v0.28."):
-        warn(f"cartographer {ver or '?'} found; this script was tested with v0.28.0")
+    if not ver.startswith(("v0.28.", "v0.31.")):
+        warn(f"cartographer {ver or '?'} found; this script was tested with v0.28.0 and v0.31.0")
     if not (clone / ".git").exists():
         die(f"{clone} is not a git clone")
     if not (clone / "data").is_dir():
         die(f"{clone} has no data/ dir: not an initialized Cartographer KB (see `cartographer kb create`)")
 
-    paths, refused = load_list(Path(args.list))
+    paths, refused = select_paths(args, src)
     for p, why in refused:
         print(f"refused  {p}: {why}", file=sys.stderr)
     docs, missing, errors = load_docs(src, paths)
@@ -907,6 +1030,7 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
     for e in errors:
         print(f"invalid  {e}", file=sys.stderr)
     sample = {d.path for d in docs}
+    commit = source_commit(src)
 
     remote = git(clone, "remote", "get-url", "origin", check=False).stdout.strip()
     slug = github_slug(remote) if remote else None
@@ -914,8 +1038,7 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
         if not remote:
             die("--push: the clone has no origin remote")
         if slug:
-            r = subprocess.run(["gh", "repo", "view", slug, "--json", "visibility", "-q", ".visibility"],
-                               capture_output=True, text=True)
+            r = subprocess.run(["gh", "api", f"repos/{slug}", "-q", ".visibility"], capture_output=True, text=True)
             vis = r.stdout.strip().upper()
             if r.returncode != 0:
                 die(f"--push: cannot read the visibility of {slug} with gh")
@@ -929,8 +1052,9 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
     per_map: dict[str, int] = {}
     with tempfile.TemporaryDirectory(prefix="agent-memory-stage-") as stage_s:
         stage = Path(stage_s)
+        titles = {d.path: d.title for d in docs}
         for d in docs:
-            dest, text = cartographer_doc(d, sample, lstats)
+            dest, text = cartographer_doc(d, sample, lstats, commit or "main", titles)
             f = stage / dest
             f.parent.mkdir(parents=True, exist_ok=True)
             if f.exists():
@@ -940,9 +1064,10 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
 
         print("== cartographer plan ==")
         print(f"kb clone         {clone}")
+        print(f"source           {SOURCE_REPO}@{commit[:12] if commit else 'unknown commit'}")
         print(f"files loaded     {len(docs)} (listed {len(paths)}, missing {len(missing)}, invalid {len(errors)}, refused {len(refused)})")
         print(f"maps             {', '.join(f'{k}: {v}' for k, v in sorted(per_map.items()))}")
-        print(f"links            kept {lstats.kept}, to plain text {lstats.plain} (customers/people {lstats.sensitive}), external {lstats.external}")
+        print(f"links            kept {lstats.kept}, to plain text {lstats.plain} (of them into customers/people {lstats.sensitive}), external {lstats.external}, split and unresolved {lstats.unresolved}")
 
         cmd = [binary, "import", "--source", str(stage), "--kb", str(clone)]
         for m in sorted(per_map):
@@ -952,7 +1077,8 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
         if args.dry_run:
             cmd.append("--dry-run")
         else:
-            cmd += ["--message", args.message or f"import: {SOURCE_REPO} sample ({len(docs)} files)"]
+            what = (f"{SOURCE_REPO}@{commit[:12]}" if commit else SOURCE_REPO) + ("" if args.all else " sample")
+            cmd += ["--message", args.message or f"import: {what} ({len(docs)} files)"]
         head_before = git(clone, "rev-parse", "HEAD", check=False).stdout.strip()
         r = subprocess.run(cmd, capture_output=True, text=True)
         out = (r.stdout + r.stderr).replace(str(stage), "<stage>")
@@ -1002,6 +1128,10 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", default=str(DEFAULT_LIST), help="file list (default: %(default)s)")
+    ap.add_argument("--all", action="store_true",
+                    help="every memory file of the source instead of --list (fetch: the repo tree; others: --src)")
+    ap.add_argument("--include-sensitive", action="store_true",
+                    help="also import people/ and customers/ (refused by default)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     f = sub.add_parser("fetch", help="download the listed files with gh")

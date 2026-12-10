@@ -21,7 +21,7 @@ Dockerfile                        agentmemory image: agentmemory 0.9.35, iii 0.2
 helm/agent-mem-experiments/       one chart, one component per release (agentmemory | cartographer)
 scripts/agentmemory-smoke-test.sh end-to-end checks against an agentmemory server
 scripts/kb-bootstrap.sh           turns giantswarm/agent-mem-experiments-kb into a Cartographer KB (once)
-scripts/import/                   imports the screened sample into both servers
+scripts/import/                   imports the screened sample, or all of agent-memory, into the servers
 docs/chart-conventions.md         how the chart is laid out and the platform rules it follows
 ```
 
@@ -99,7 +99,9 @@ that is expected in this PoC.
    ```
 
 4. **Import the sample** with [`scripts/import`](scripts/import/README.md): 33 screened files
-   from `company/`, `topics/` and `teams/`; nothing from `customers/` or `people/`.
+   from `company/`, `topics/` and `teams/`; nothing from `customers/` or `people/`. To migrate
+   all of agent-memory into Cartographer instead, see its
+   [full migration](scripts/import/README.md#full-migration).
 
 ## Connecting your agent (testers)
 

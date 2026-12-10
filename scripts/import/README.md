@@ -1,7 +1,8 @@
-# agent-memory sample import
+# agent-memory import
 
-Imports a screened sample of the private `giantswarm/agent-memory` repo (OKF v0.1
-markdown) into the two PoC memory systems:
+Imports the private `giantswarm/agent-memory` repo (OKF v0.1 markdown) into the two PoC
+memory systems, either a screened sample (the default) or the whole repo (`--all`, see
+[Full migration](#full-migration)):
 
 - an **agentmemory** server (tested with 0.9.32; 0.9.35 keeps the same REST surface), over its REST API;
 - the **Cartographer** knowledge base `gs-memory`, a git repo of OKF markdown at
@@ -25,7 +26,7 @@ repo; keep the working directory somewhere else (see below) and delete it afterw
   must run with `TEAM_ID` and `USER_ID` set, otherwise team sharing is disabled and every
   share fails with "Team memory not enabled".
 - For Cartographer:
-  - `cartographer` v0.28.0 on `PATH` (or `--bin` / `CARTOGRAPHER_BIN`), from the GitHub release
+  - `cartographer` v0.31.0 (or v0.28.0) on `PATH` (or `--bin` / `CARTOGRAPHER_BIN`), from the GitHub release
     asset `cartographer-linux-amd64` / `-darwin-arm64`, checked against `sha256sums.txt`;
   - SSH push access to the KB repo;
   - the KB already initialized on branch `kb` (`scripts/kb-bootstrap.sh`);
@@ -109,17 +110,23 @@ nesting (data-plane.md, D77), so areas map as follows:
 | `company/` | `company` |
 | `topics/` | `topics` |
 | `teams/<slug>/` | `team-<slug>` |
+| `people/` (only with `--include-sensitive`) | `people` |
+| `customers/<name>/` (only with `--include-sensitive`) | `customer-<name>` |
 
 Before it calls `cartographer import`, the importer:
 
 - maps `type` to the KB's PascalCase types: `Reference`, `Topic`, `Project`;
 - quotes the frontmatter so Cartographer's parser reads it back;
-- writes `tags` and `related` as one-line lists;
+- writes `tags` as a one-line list;
+- moves `related` into a `## Related pages` section at the end of the body, with each
+  page's title as the label: Cartographer's link graph reads only links in the body, so a
+  page linked from frontmatter alone is reported as an `orphan`;
 - adds `provenance: [https://github.com/giantswarm/agent-memory/blob/main/<path>]`;
 - replaces a leading H1 with `# <title>`, so the reworded H1s in the source do not raise
   `title_h1_mismatch`;
-- rewrites root-absolute links (`/topics/x.md`), in the body and in `related`, to paths
-  relative to the file (`../team-bumblebee/x.md`);
+- rewrites root-absolute links (`/topics/x.md`), in the body and in the related pages, to paths
+  relative to the file (`../team-bumblebee/x.md`), also when the link label wraps onto the
+  previous line or holds an inline code span;
 - turns links to files outside the sample (including any under `customers/` or `people/`)
   into their label text.
 
@@ -131,6 +138,29 @@ map (`_map.md`, `index.md`, `log.md`), and makes one commit with only the paths 
 Re-runs are idempotent: concepts that already exist are skipped, and no commit is made.
 To push changed source files, re-run with `--overwrite`. That replaces the imported pages
 and **discards any curation done in the KB since**. Unchanged files produce no diff.
+
+## Full migration
+
+`--all` takes every memory file of the source instead of the list: every `*.md` under a
+top-level area dir, except the generated `index.md` files, dot-dirs and `scripts/`.
+`people/` and `customers/` are still refused unless `--include-sensitive` is given too.
+`fetch` pins one commit of the source and records it, and the Cartographer pages then
+point at that commit in `provenance` and the commit message names it.
+
+```bash
+WORK=$(mktemp -d "$HOME/agent-memory-import.XXXXXX")
+python3 scripts/import/import.py --all --include-sensitive fetch --out "$WORK/src"
+git clone -b kb git@github.com:giantswarm/agent-mem-experiments-kb.git "$WORK/kb"
+python3 scripts/import/import.py --all --include-sensitive cartographer --src "$WORK/src" --kb-clone "$WORK/kb" --dry-run
+python3 scripts/import/import.py --all --include-sensitive cartographer --src "$WORK/src" --kb-clone "$WORK/kb" --push
+rm -rf "$WORK"
+```
+
+The new maps (`people`, `customer-<name>`) are scaffolded by `cartographer import`. In the
+PoC's role model only admin tokens write them; every token reads them. After the push,
+restart the Cartographer pod (`kubectl -n agent-mem-experiments rollout restart
+deploy/cartographer`): its search index is rebuilt at startup, and `cartographer import`
+does not update it.
 
 ## Verify
 
