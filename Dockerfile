@@ -12,8 +12,17 @@
 # Also qmd (npm @tobilu/qmd) with git and ssh, for the qmd component. qmd runs
 # with remote embeddings only, so the image carries no llama.cpp binaries or
 # GGUF models: optional dependencies are left out, except the sqlite-vec
-# extension of TARGETARCH, node-llama-cpp's postinstall neither downloads nor
-# builds llama.cpp (NODE_LLAMA_CPP_SKIP_DOWNLOAD), and its sources are removed.
+# extension of TARGETARCH, and node-llama-cpp's sources are removed.
+#
+# The qmd install runs with --ignore-scripts. The only scripts it skips are
+# node-llama-cpp's postinstall, which would download or build llama.cpp, and
+# node-gyp-build for the tree-sitter grammars. qmd parses code through
+# web-tree-sitter and the grammars' .wasm files, never their native addons, and
+# tree-sitter-javascript 0.23.1 and tree-sitter-typescript 0.23.2 ship an
+# x86-64 binary as their linux-arm64 prebuild, so on arm64 node-gyp-build falls
+# back to compiling, which needs Python and a compiler the image does not have.
+# better-sqlite3 needs no script: it loads its prebuild at runtime. The build
+# loads it with the sqlite-vec extension to check both are the right ones.
 #
 # Differences from upstream deploy/Dockerfile:
 #   - no root entrypoint, gosu or chown: the image runs as UID 1000 and the
@@ -96,10 +105,11 @@ WORKDIR /opt/qmd
 RUN set -eu; \
   case "${TARGETARCH:-amd64}" in amd64) A=x64 ;; arm64) A=arm64 ;; *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; esac; \
   printf '{"name":"qmd-image","version":"1.0.0","private":true}\n' > package.json; \
-  NODE_LLAMA_CPP_SKIP_DOWNLOAD=true npm install "@tobilu/qmd@${QMD_VERSION}" "sqlite-vec-linux-${A}@${SQLITE_VEC_VERSION}" --omit=optional --no-fund --no-audit; \
+  npm install "@tobilu/qmd@${QMD_VERSION}" "sqlite-vec-linux-${A}@${SQLITE_VEC_VERSION}" --omit=optional --ignore-scripts --no-fund --no-audit; \
   rm -rf node_modules/node-llama-cpp/llama; \
   npm cache clean --force; \
   test "$(node -p "require('./node_modules/@tobilu/qmd/package.json').version")" = "${QMD_VERSION}"; \
+  node -e "const D=require('better-sqlite3'); const db=new D(':memory:'); require('sqlite-vec').load(db); db.prepare('select vec_version()').get()"; \
   ln -s /opt/qmd/node_modules/.bin/qmd /usr/local/bin/qmd
 
 ENV AGENTMEMORY_DATA_DIR=/data \
