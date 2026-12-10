@@ -19,6 +19,7 @@ Both paths are under
 
 - Every token reads the whole KB.
 - An `admin: true` user writes everything.
+- A `readOnly: true` user writes nothing.
 - Everyone else writes `topics` (`cartographer.auth.sharedWriteMaps`), the map of each of
   their teams (`team-<slug>`), and the maps listed in their `writeMaps`.
 
@@ -34,7 +35,29 @@ the id upper-cased with `-` as `_` (`TOKEN_JANE_DOE`).
   are already there.
 - A 1Password item per user to hand the token over.
 
-## Add a user
+## Add a user with the script
+
+[`scripts/cartographer-add-user.sh`](../scripts/cartographer-add-user.sh) does steps 2 to 5
+below on a new branch of your fleet clone. A team member gets write access to their team's
+map, `company`, `people` and `topics`; a read-only user to nothing.
+
+```bash
+# a team member; a team that is not in the list yet is added
+scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet --user jane --team octopus --pr
+
+# a read-only user
+scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet --user reviewer --read-only --pr
+```
+
+- It reads the existing tokens from the Secret file when you hold the private key, otherwise
+  from the cluster (`KUBE_CONTEXT` picks the kubectl context).
+- The new token goes to the clipboard, or to `--token-file PATH`. It is never committed in
+  clear or put on a command line. Hand it over in 1Password (step 6).
+- For a new team it creates the map `team-<slug>` when `CARTOGRAPHER_ADMIN_TOKEN` is set;
+  otherwise create it as in [A new team](#a-new-team).
+- Without `--pr` it only commits; push the branch and open the pull request yourself.
+
+## Add a user by hand
 
 1. **Pick the id and the team.** A team that has no `team-<slug>` map yet needs
    [a new team](#a-new-team) first.
@@ -69,7 +92,8 @@ the id upper-cased with `-` as `_` (`TOKEN_JANE_DOE`).
    Check that every value under `stringData` now starts with `ENC[` before you commit.
 
 4. **Add the user** to `cartographer.auth.users` in the ConfigMap. Helm replaces lists, so
-   the list holds every user, not only the new one:
+   the list holds every user, not only the new one. A read-only user is `readOnly: true`
+   with no `teams` or `writeMaps`:
 
    ```yaml
    cartographer:
@@ -79,6 +103,9 @@ the id upper-cased with `-` as `_` (`TOKEN_JANE_DOE`).
            admin: true
          - id: jane
            teams: [octopus]
+           writeMaps: [company, people]
+         - id: reviewer
+           readOnly: true
          # ... every other user
    ```
 
