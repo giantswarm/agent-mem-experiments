@@ -12,16 +12,19 @@ of the private `giantswarm/agent-memory` repository:
 |---|---|---|
 | [agentmemory](https://github.com/rohitg00/agentmemory) 0.9.35 | Memory server: captures sessions through hooks, recalls with hybrid search (BM25 + OpenAI embeddings + graph), team feed | `https://agentmemory.operations.awsprod.gigantic.io/agentmemory` |
 | [Cartographer](https://github.com/BeppeTemp/cartographer) v0.31.0 | Git-backed OKF markdown wiki served over MCP, with per-map write roles | `https://cartographer.operations.awsprod.gigantic.io/mcp/routed` |
+| [qmd](https://github.com/tobi/qmd) 2.9.0 | Read-only semantic search (BM25 + OpenAI embeddings) over the Cartographer KB, over MCP | `https://qmd.operations.awsprod.gigantic.io/mcp` |
 
 This is an experiment, not a supported app. No company content lives in this public
 repository: the sample is fetched on a laptop and written straight to the servers.
 
 ```
-Dockerfile                        agentmemory image: agentmemory 0.9.35, iii 0.25.1, state + http workers
-helm/agent-mem-experiments/       one chart, one component per release (agentmemory | cartographer)
+Dockerfile                        server image: agentmemory 0.9.35, iii 0.25.1, state + http workers; qmd 2.9.0
+helm/agent-mem-experiments/       one chart, one component per release (agentmemory | cartographer | qmd)
 scripts/agentmemory-smoke-test.sh end-to-end checks against an agentmemory server
 scripts/kb-bootstrap.sh           turns giantswarm/agent-mem-experiments-kb into a Cartographer KB (once)
 scripts/import/                   imports the screened sample, or all of agent-memory, into the servers
+scripts/qmd-deploy-key.sh         creates qmd's read-only deploy key of the KB and its Secret (once)
+docs/qmd.md                       qmd: how it runs, deploying, connecting, searching
 docs/chart-conventions.md         how the chart is laid out and the platform rules it follows
 ```
 
@@ -35,7 +38,9 @@ installs it twice on `gazelle/operations` with Flux, each release enabling one c
   (`AGENTMEMORY_SECRET`, `OPENAI_API_KEY`);
 - release `cartographer`, `cartographer.enabled: true`, Secrets `cartographer-tokens`
   (`TOKEN_<ID>` per user) and `cartographer-credentials` (`default.ssh`, `known_hosts`,
-  `audit.key`).
+  `audit.key`);
+- release `qmd`, `qmd.enabled: true`, Secrets `qmd-git` (read-only deploy key), `agentmemory`
+  (`OPENAI_API_KEY`) and `cartographer-tokens` (the API keys the gateway checks).
 
 The Secrets are SOPS-encrypted in the fleet repository. Both servers sit behind the
 `giantswarm-default` Envoy Gateway (HTTPRoute, TLS at the gateway) and accept traffic only
@@ -75,6 +80,13 @@ Everyone reads the whole KB. Users and teams are values (`cartographer.auth.user
 `TOKEN_<ID>` key and a restart, see [Enrolling Cartographer users](docs/enrollment.md).
 `log_append` (the session log) needs whole-KB access, so it is refused for non-admin tokens;
 that is expected in this PoC.
+
+### qmd
+
+Semantic search over the Cartographer KB, read-only: it clones the `kb` branch, re-indexes
+every five minutes and embeds changed pages with `text-embedding-3-small`. It runs no local
+model, so agents pass typed sub-queries and `rerank: false`. The gateway checks the user's
+Cartographer token in an `x-api-key` header. See [qmd](docs/qmd.md).
 
 ## First-time set-up (operator)
 
@@ -175,6 +187,16 @@ so use a local stdio bridge (not yet tested):
   }
 }
 ```
+
+### qmd
+
+```bash
+claude mcp add --transport http --scope user qmd \
+  https://qmd.operations.awsprod.gigantic.io/mcp \
+  --header "x-api-key: <your Cartographer token>"
+```
+
+How to search it: [qmd, Searching](docs/qmd.md#searching).
 
 ### What to try
 

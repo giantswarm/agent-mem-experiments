@@ -308,3 +308,126 @@ cartographer:
   nodeSelector: {}  # @schema additionalProperties: {"type": "string"}
   tolerations: []  # @schema item: object; itemRef: $k8s/_definitions.json#/definitions/io.k8s.api.core.v1.Toleration
   affinity: {}  # @schema $ref: $k8s/_definitions.json#/definitions/io.k8s.api.core.v1.Affinity
+
+# qmd (https://github.com/tobi/qmd): semantic search over the Cartographer KB.
+# Read-only: it clones the KB's branch, indexes it with BM25 and embeddings from an
+# OpenAI-compatible API, and serves MCP over HTTP. Install as release `qmd`.
+qmd:
+  # -- Render the qmd component. The release `qmd` sets it.
+  enabled: false
+
+  # -- Built from the root Dockerfile (the same image as agentmemory).
+  image:
+    registry: gsoci.azurecr.io
+    name: giantswarm/agent-mem-experiments
+    # -- Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  kb:
+    # -- Git remote of the KB, cloned read-only (shallow).
+    remote: git@github.com:giantswarm/agent-mem-experiments-kb.git
+    # -- Branch Cartographer commits to.
+    branch: kb
+    # -- Collection name. Results come back as `<collection>/<map>/<page>.md`: the Cartographer
+    # concept `<map>/<page>`.
+    collection: gs-memory
+    # -- Directory of the KB repository that is indexed.
+    path: data
+    # -- Globs left out of the index: map descriptors, logs and indexes.
+    ignore:  # @schema item: string
+      - "**/_map.md"
+      - "**/log.md"
+      - "**/index.md"
+      - log.md
+      - index.md
+    # -- Context of the collection, returned with every result.
+    context: "Giant Swarm shared agent memory, the Cartographer KB gs-memory. A result <collection>/<map>/<page>.md is the Cartographer concept <map>/<page>: read or edit it there."
+
+  git:
+    # -- Existing Secret with `ssh` (a read-only deploy key of the KB repository) and
+    # `known_hosts` (github.com's host keys).
+    existingSecret: ""
+
+  embedding:
+    # -- OpenAI-compatible API base; qmd appends `/embeddings`.
+    baseUrl: https://api.openai.com/v1
+    # -- Embedding model. Changing it, `baseUrl`, `dimensions` or `revision` re-embeds every page.
+    model: text-embedding-3-small
+    # -- Requested vector size; 0 keeps the model's default.
+    dimensions: 0  # @schema minimum: 0; maximum: 4096
+    # -- Change it when the account or deployment changes what the model returns.
+    revision: ""
+    # -- Existing Secret with the API key.
+    existingSecret: ""
+    # -- Key of the API key in `existingSecret`.
+    secretKey: api-key
+
+  # -- Seconds between two syncs: git fetch, re-index, embed the changed pages.
+  syncIntervalSeconds: 300  # @schema minimum: 30
+
+  auth:
+    # -- Existing Secret of API keys, one key per client: the client id as key, the API key as
+    # value. The Cartographer token Secret has that shape, so each user keeps one token.
+    existingSecret: ""
+    # -- Request header the gateway reads the API key from.
+    header: x-api-key
+
+  persistence:
+    # -- Size of the data volume (KB clone, index, config, cache).
+    size: 2Gi
+    # -- Storage class; empty uses the cluster default.
+    storageClassName: ""
+    # -- Use this claim instead of creating one.
+    existingClaim: ""
+
+  # -- Gateway API HTTPRoute for /mcp and /health, with API-key auth (an Envoy Gateway
+  # SecurityPolicy).
+  httpRoute:
+    enabled: true
+    hostnames:  # @schema item: string; minItems: 1
+      - qmd.operations.awsprod.gigantic.io
+    # -- Annotations of the HTTPRoute.
+    annotations: {}  # @schema additionalProperties: {"type": "string"}
+    # -- Envoy Gateway BackendTrafficPolicy on the HTTPRoute.
+    backendTrafficPolicy:
+      enabled: true
+      # -- Request timeout. Embedding calls to the API take at most 30s each.
+      timeout: 60s
+
+  networkPolicy:
+    enabled: true
+    # -- Namespaces allowed to reach the app port (the Gateway's Envoy pods).
+    ingressNamespaces:  # @schema item: string
+      - envoy-gateway-system
+    # -- Destinations of the git remote and the embedding API.
+    egressCIDRs:  # @schema item: string
+      - 0.0.0.0/0
+    # -- Ports allowed to `egressCIDRs`: git over SSH and HTTPS.
+    egressPorts:  # @schema item: integer
+      - 22
+      - 443
+
+  # -- Resources of the server container.
+  resources:  # @schema $ref: $k8s/_definitions.json#/definitions/io.k8s.api.core.v1.ResourceRequirements
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+  # -- Resources of the sync and init containers.
+  syncResources:  # @schema $ref: $k8s/_definitions.json#/definitions/io.k8s.api.core.v1.ResourceRequirements
+    requests:
+      cpu: 20m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+  # -- Size limit of the `/tmp` emptyDir (the root filesystem is read-only).
+  tmpSizeLimit: 64Mi
+
+  podAnnotations: {}  # @schema additionalProperties: {"type": "string"}
+  nodeSelector: {}  # @schema additionalProperties: {"type": "string"}
+  tolerations: []  # @schema item: object; itemRef: $k8s/_definitions.json#/definitions/io.k8s.api.core.v1.Toleration
+  affinity: {}  # @schema $ref: $k8s/_definitions.json#/definitions/io.k8s.api.core.v1.Affinity

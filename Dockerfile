@@ -1,4 +1,4 @@
-# agentmemory server image for the agentmemory component of
+# Server image for the agentmemory and qmd components of
 # helm/agent-mem-experiments.
 #
 # CI builds it for linux/amd64 and linux/arm64 and pushes it to
@@ -8,6 +8,11 @@
 # Contents: agentmemory from npm, the iii engine, and the iii `state` and `http`
 # workers, all pinned and SHA-256 verified per TARGETARCH. Baking the workers
 # in means the pod never downloads them from the iii worker registry.
+#
+# Also qmd (npm @tobilu/qmd) with git and ssh, for the qmd component. qmd runs
+# with remote embeddings only, so the image carries no llama.cpp binaries or
+# GGUF models: optional dependencies are left out, except the sqlite-vec
+# extension of TARGETARCH, and node-llama-cpp's llama.cpp sources are removed.
 #
 # Differences from upstream deploy/Dockerfile:
 #   - no root entrypoint, gosu or chown: the image runs as UID 1000 and the
@@ -19,6 +24,9 @@
 # Local build:
 #   docker buildx build --platform linux/amd64,linux/arm64 .
 #
+# QMD_VERSION is independent; SQLITE_VEC_VERSION follows qmd's sqlite-vec
+# dependency (optionalDependencies in its package.json).
+#
 # Bump all pins together, from the agentmemory release:
 #   AGENTMEMORY_VERSION  package.json version
 #   III_VERSION          package.json "iii-sdk", hashes in src/cli/engine-install.ts
@@ -27,6 +35,8 @@
 #                        state/v<x> and http/v<x> (WORKERS_BUILD)
 
 ARG AGENTMEMORY_VERSION=0.9.35
+ARG QMD_VERSION=2.9.0
+ARG SQLITE_VEC_VERSION=0.1.9
 ARG III_VERSION=0.25.1
 ARG WORKERS_BUILD=a8ed4889f54cb34cb9ffdb6e44190484d90ba950
 
@@ -62,6 +72,13 @@ RUN set -eu; \
 FROM node:22-bookworm-slim
 ARG AGENTMEMORY_VERSION
 ARG III_VERSION
+ARG QMD_VERSION
+ARG SQLITE_VEC_VERSION
+ARG TARGETARCH
+
+# git and ssh for qmd's KB sync.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY --from=fetch /fetch/bin/iii /usr/local/bin/iii
 COPY --from=fetch /fetch/workers/ /opt/iii-workers/
@@ -73,6 +90,16 @@ RUN printf '{"name":"agentmemory-image","version":"1.0.0","private":true}\n' > p
  && npm install "@agentmemory/agentmemory@${AGENTMEMORY_VERSION}" --omit=optional --no-fund --no-audit \
  && npm cache clean --force \
  && test "$(node -p "require('./node_modules/iii-sdk/package.json').version")" = "${III_VERSION}"
+
+WORKDIR /opt/qmd
+RUN set -eu; \
+  case "${TARGETARCH:-amd64}" in amd64) A=x64 ;; arm64) A=arm64 ;; *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; esac; \
+  printf '{"name":"qmd-image","version":"1.0.0","private":true}\n' > package.json; \
+  npm install "@tobilu/qmd@${QMD_VERSION}" "sqlite-vec-linux-${A}@${SQLITE_VEC_VERSION}" --omit=optional --no-fund --no-audit; \
+  rm -rf node_modules/node-llama-cpp/llama; \
+  npm cache clean --force; \
+  test "$(node -p "require('./node_modules/@tobilu/qmd/package.json').version")" = "${QMD_VERSION}"; \
+  ln -s /opt/qmd/node_modules/.bin/qmd /usr/local/bin/qmd
 
 ENV AGENTMEMORY_DATA_DIR=/data \
     HOME=/home/node \

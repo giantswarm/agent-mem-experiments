@@ -1,4 +1,4 @@
-# CI render (app-build-suite `helm template`) with both components on.
+# CI render (app-build-suite `helm template`) with every component on.
 # Dummy secrets and Secret names: CI never installs these values.
 agentmemory:
   enabled: true
@@ -14,3 +14,13 @@ cartographer:
     existingSecret: cartographer-credentials
   ui:
     exposed: true
+qmd:
+  enabled: true
+  git:
+    existingSecret: qmd-git
+  embedding:
+    existingSecret: qmd-embedding
+    dimensions: 512
+    revision: ci
+  auth:
+    existingSecret: cartographer-tokens

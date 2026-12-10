@@ -1,0 +1,33 @@
+{{- if .Values.qmd.enabled }}
+{{- $r := .Values.qmd.httpRoute }}
+{{- if $r.enabled }}
+{{- $fullname := include "agent-mem.fullname" (dict "root" $ "component" "qmd") }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agent-mem.labels" (dict "root" $ "component" "qmd") | nindent 4 }}
+  {{- with $r.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- required "gateway.parentRefs is required" .Values.gateway.parentRefs | toYaml | nindent 4 }}
+  hostnames:
+    {{- required "qmd.httpRoute.hostnames is required" $r.hostnames | toYaml | nindent 4 }}
+  rules:
+    # MCP and the liveness check only: /query, /search and /metadata stay in the cluster.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp
+        - path:
+            type: Exact
+            value: /health
+      backendRefs:
+        - name: {{ $fullname }}
+          port: 8181
+{{- end }}
+{{- end }}

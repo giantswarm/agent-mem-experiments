@@ -1,6 +1,6 @@
 # agent-mem-experiments
 
-PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Code, Claude Desktop and Gemini. One component per release.
+PoC of shared agent memory servers (agentmemory, Cartographer and qmd search) for Claude Code, Claude Desktop and Gemini. One component per release.
 
 **Homepage:** <https://github.com/giantswarm/agent-mem-experiments>
 
@@ -9,6 +9,7 @@ PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Cod
 * <https://github.com/giantswarm/agent-mem-experiments>
 * <https://github.com/rohitg00/agentmemory>
 * <https://github.com/BeppeTemp/cartographer>
+* <https://github.com/tobi/qmd>
 
 ## Values
 
@@ -117,6 +118,43 @@ PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Cod
 | cartographer.nodeSelector | object | `{}` |  |
 | cartographer.tolerations | list | `[]` |  |
 | cartographer.affinity | object | `{}` |  |
+| qmd.enabled | bool | `false` | Render the qmd component. The release `qmd` sets it. |
+| qmd.image | object | `{"name":"giantswarm/agent-mem-experiments","pullPolicy":"IfNotPresent","registry":"gsoci.azurecr.io","tag":""}` | Built from the root Dockerfile (the same image as agentmemory). |
+| qmd.image.tag | string | `""` | Defaults to the chart's appVersion. |
+| qmd.kb.remote | string | `"git@github.com:giantswarm/agent-mem-experiments-kb.git"` | Git remote of the KB, cloned read-only (shallow). |
+| qmd.kb.branch | string | `"kb"` | Branch Cartographer commits to. |
+| qmd.kb.collection | string | `"gs-memory"` | Collection name. Results come back as `<collection>/<map>/<page>.md`: the Cartographer concept `<map>/<page>`. |
+| qmd.kb.path | string | `"data"` | Directory of the KB repository that is indexed. |
+| qmd.kb.ignore | list | `["**/_map.md","**/log.md","**/index.md","log.md","index.md"]` | Globs left out of the index: map descriptors, logs and indexes. |
+| qmd.kb.context | string | `"Giant Swarm shared agent memory, the Cartographer KB gs-memory. A result <collection>/<map>/<page>.md is the Cartographer concept <map>/<page>: read or edit it there."` | Context of the collection, returned with every result. |
+| qmd.git.existingSecret | string | `""` | Existing Secret with `ssh` (a read-only deploy key of the KB repository) and `known_hosts` (github.com's host keys). |
+| qmd.embedding.baseUrl | string | `"https://api.openai.com/v1"` | OpenAI-compatible API base; qmd appends `/embeddings`. |
+| qmd.embedding.model | string | `"text-embedding-3-small"` | Embedding model. Changing it, `baseUrl`, `dimensions` or `revision` re-embeds every page. |
+| qmd.embedding.dimensions | int | `0` | Requested vector size; 0 keeps the model's default. |
+| qmd.embedding.revision | string | `""` | Change it when the account or deployment changes what the model returns. |
+| qmd.embedding.existingSecret | string | `""` | Existing Secret with the API key. |
+| qmd.embedding.secretKey | string | `"api-key"` | Key of the API key in `existingSecret`. |
+| qmd.syncIntervalSeconds | int | `300` | Seconds between two syncs: git fetch, re-index, embed the changed pages. |
+| qmd.auth.existingSecret | string | `""` | Existing Secret of API keys, one key per client: the client id as key, the API key as value. The Cartographer token Secret has that shape, so each user keeps one token. |
+| qmd.auth.header | string | `"x-api-key"` | Request header the gateway reads the API key from. |
+| qmd.persistence.size | string | `"2Gi"` | Size of the data volume (KB clone, index, config, cache). |
+| qmd.persistence.storageClassName | string | `""` | Storage class; empty uses the cluster default. |
+| qmd.persistence.existingClaim | string | `""` | Use this claim instead of creating one. |
+| qmd.httpRoute | object | `{"annotations":{},"backendTrafficPolicy":{"enabled":true,"timeout":"60s"},"enabled":true,"hostnames":["qmd.operations.awsprod.gigantic.io"]}` | Gateway API HTTPRoute for /mcp and /health, with API-key auth (an Envoy Gateway SecurityPolicy). |
+| qmd.httpRoute.annotations | object | `{}` | Annotations of the HTTPRoute. |
+| qmd.httpRoute.backendTrafficPolicy | object | `{"enabled":true,"timeout":"60s"}` | Envoy Gateway BackendTrafficPolicy on the HTTPRoute. |
+| qmd.httpRoute.backendTrafficPolicy.timeout | string | `"60s"` | Request timeout. Embedding calls to the API take at most 30s each. |
+| qmd.networkPolicy.enabled | bool | `true` |  |
+| qmd.networkPolicy.ingressNamespaces | list | `["envoy-gateway-system"]` | Namespaces allowed to reach the app port (the Gateway's Envoy pods). |
+| qmd.networkPolicy.egressCIDRs | list | `["0.0.0.0/0"]` | Destinations of the git remote and the embedding API. |
+| qmd.networkPolicy.egressPorts | list | `[22,443]` | Ports allowed to `egressCIDRs`: git over SSH and HTTPS. |
+| qmd.resources | object | `{"limits":{"memory":"1Gi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the server container. |
+| qmd.syncResources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"20m","memory":"128Mi"}}` | Resources of the sync and init containers. |
+| qmd.tmpSizeLimit | string | `"64Mi"` | Size limit of the `/tmp` emptyDir (the root filesystem is read-only). |
+| qmd.podAnnotations | object | `{}` |  |
+| qmd.nodeSelector | object | `{}` |  |
+| qmd.tolerations | list | `[]` |  |
+| qmd.affinity | object | `{}` |  |
 
 ## CI values
 
