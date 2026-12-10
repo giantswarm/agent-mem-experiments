@@ -914,8 +914,14 @@ def yaml_flow_item(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats, source_ref: str = "main") -> tuple[str, str]:
-    """Return (staged relative path, file text) for one source file."""
+def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats, source_ref: str = "main",
+                     titles: dict[str, str] | None = None) -> tuple[str, str]:
+    """Return (staged relative path, file text) for one source file.
+
+    `related` becomes a "Related pages" section of the body: Cartographer's link graph
+    reads links in the body only, so a page linked from frontmatter alone is an orphan.
+    `titles` maps source paths to titles, the label of each link."""
+    titles = titles or {}
     dest = kb_path_of(doc.path)
     dest_dir = posixpath.dirname(dest)
 
@@ -943,7 +949,7 @@ def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats, source_ref: s
             label = posixpath.splitext(posixpath.basename(rp))[0]
         if rp in sample:
             stats.kept += 1
-            related_out.append(f"[{label}]({href(rp, frag)})")
+            related_out.append(f"[{titles.get(rp) or label}]({href(rp, frag)})")
         else:
             stats.plain += 1
             if rp.split("/")[0] in FORBIDDEN_AREAS:
@@ -956,8 +962,6 @@ def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats, source_ref: s
     keys = [k for k in FRONTMATTER_ORDER if k in fields] + [k for k in doc.raw_keys if k not in FRONTMATTER_ORDER]
     for k in keys:
         if k == "related":
-            if related_out:
-                lines.append("related: [" + ", ".join(yaml_flow_item(x) for x in related_out) + "]")
             continue
         v = fields[k]
         if k == "tags":
@@ -968,6 +972,8 @@ def cartographer_doc(doc: Doc, sample: set[str], stats: LinkStats, source_ref: s
             lines.append(f"{k}: {yaml_scalar(str(v).strip())}")
     lines.append(f"provenance: [{yaml_flow_item(f'https://github.com/{SOURCE_REPO}/blob/{source_ref}/{doc.path}')}]")
     lines.append("---")
+    if related_out:
+        body = body.rstrip("\n") + "\n\n## Related pages\n\n" + "\n".join(f"- {x}" for x in related_out) + "\n"
     text = "\n".join(lines) + "\n" + body
     if not text.endswith("\n"):
         text += "\n"
@@ -1046,8 +1052,9 @@ def cmd_cartographer(args: argparse.Namespace) -> int:
     per_map: dict[str, int] = {}
     with tempfile.TemporaryDirectory(prefix="agent-memory-stage-") as stage_s:
         stage = Path(stage_s)
+        titles = {d.path: d.title for d in docs}
         for d in docs:
-            dest, text = cartographer_doc(d, sample, lstats, commit or "main")
+            dest, text = cartographer_doc(d, sample, lstats, commit or "main", titles)
             f = stage / dest
             f.parent.mkdir(parents=True, exist_ok=True)
             if f.exists():

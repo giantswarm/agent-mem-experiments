@@ -117,11 +117,14 @@ Before it calls `cartographer import`, the importer:
 
 - maps `type` to the KB's PascalCase types: `Reference`, `Topic`, `Project`;
 - quotes the frontmatter so Cartographer's parser reads it back;
-- writes `tags` and `related` as one-line lists;
+- writes `tags` as a one-line list;
+- moves `related` into a `## Related pages` section at the end of the body, with each
+  page's title as the label: Cartographer's link graph reads only links in the body, so a
+  page linked from frontmatter alone is reported as an `orphan`;
 - adds `provenance: [https://github.com/giantswarm/agent-memory/blob/main/<path>]`;
 - replaces a leading H1 with `# <title>`, so the reworded H1s in the source do not raise
   `title_h1_mismatch`;
-- rewrites root-absolute links (`/topics/x.md`), in the body and in `related`, to paths
+- rewrites root-absolute links (`/topics/x.md`), in the body and in the related pages, to paths
   relative to the file (`../team-bumblebee/x.md`), also when the link label wraps onto the
   previous line or holds an inline code span;
 - turns links to files outside the sample (including any under `customers/` or `people/`)
