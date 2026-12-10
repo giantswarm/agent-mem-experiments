@@ -1290,6 +1290,303 @@
         "provider": {
             "type": "string"
         },
+        "qmd": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "affinity": {
+                    "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.core.v1.Affinity",
+                    "type": "object",
+                    "unevaluatedProperties": false
+                },
+                "auth": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "existingSecret": {
+                            "type": "string",
+                            "description": "Existing Secret of API keys, one key per client: the client id as key, the API key as value. The Cartographer token Secret has that shape, so each user keeps one token."
+                        },
+                        "header": {
+                            "type": "string",
+                            "description": "Request header the gateway reads the API key from."
+                        }
+                    }
+                },
+                "embedding": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "baseUrl": {
+                            "type": "string",
+                            "description": "OpenAI-compatible API base; qmd appends `/embeddings`."
+                        },
+                        "dimensions": {
+                            "type": "integer",
+                            "description": "Requested vector size; 0 keeps the model's default.",
+                            "maximum": 4096,
+                            "minimum": 0
+                        },
+                        "existingSecret": {
+                            "type": "string",
+                            "description": "Existing Secret with the API key."
+                        },
+                        "model": {
+                            "type": "string",
+                            "description": "Embedding model. Changing it, `baseUrl`, `dimensions` or `revision` re-embeds every page."
+                        },
+                        "revision": {
+                            "type": "string",
+                            "description": "Change it when the account or deployment changes what the model returns."
+                        },
+                        "secretKey": {
+                            "type": "string",
+                            "description": "Key of the API key in `existingSecret`."
+                        }
+                    }
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render the qmd component. The release `qmd` sets it."
+                },
+                "git": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "existingSecret": {
+                            "type": "string",
+                            "description": "Existing Secret with `ssh` (a read-only deploy key of the KB repository) and `known_hosts` (github.com's host keys)."
+                        }
+                    }
+                },
+                "httpRoute": {
+                    "type": "object",
+                    "description": "Gateway API HTTPRoute for /mcp and /health, with API-key auth (an Envoy Gateway SecurityPolicy).",
+                    "additionalProperties": false,
+                    "properties": {
+                        "annotations": {
+                            "type": "object",
+                            "description": "Annotations of the HTTPRoute.",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "backendTrafficPolicy": {
+                            "type": "object",
+                            "description": "Envoy Gateway BackendTrafficPolicy on the HTTPRoute.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "timeout": {
+                                    "type": "string",
+                                    "description": "Request timeout. Embedding calls to the API take at most 30s each."
+                                }
+                            }
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "hostnames": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "minItems": 1
+                        }
+                    }
+                },
+                "image": {
+                    "type": "object",
+                    "description": "Built from the root Dockerfile (the same image as agentmemory).",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "pullPolicy": {
+                            "type": "string"
+                        },
+                        "registry": {
+                            "type": "string"
+                        },
+                        "tag": {
+                            "type": "string",
+                            "description": "Defaults to the chart's appVersion."
+                        }
+                    }
+                },
+                "kb": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "branch": {
+                            "type": "string",
+                            "description": "Branch Cartographer commits to."
+                        },
+                        "collection": {
+                            "type": "string",
+                            "description": "Collection name. Results come back as `<collection>/<map>/<page>.md`: the Cartographer concept `<map>/<page>`."
+                        },
+                        "context": {
+                            "type": "string",
+                            "description": "Context of the collection, returned with every result."
+                        },
+                        "ignore": {
+                            "type": "array",
+                            "description": "Globs left out of the index: map descriptors, logs and indexes.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "path": {
+                            "type": "string",
+                            "description": "Directory of the KB repository that is indexed."
+                        },
+                        "remote": {
+                            "type": "string",
+                            "description": "Git remote of the KB, cloned read-only (shallow)."
+                        }
+                    }
+                },
+                "networkPolicy": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "egressCIDRs": {
+                            "type": "array",
+                            "description": "Destinations of the git remote and the embedding API.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "egressPorts": {
+                            "type": "array",
+                            "description": "Ports allowed to `egressCIDRs`: git over SSH and HTTPS.",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "ingressNamespaces": {
+                            "type": "array",
+                            "description": "Namespaces allowed to reach the app port (the Gateway's Envoy pods).",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "nodeSelector": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "persistence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "existingClaim": {
+                            "type": "string",
+                            "description": "Use this claim instead of creating one."
+                        },
+                        "size": {
+                            "type": "string",
+                            "description": "Size of the data volume (KB clone, index, config, cache)."
+                        },
+                        "storageClassName": {
+                            "type": "string",
+                            "description": "Storage class; empty uses the cluster default."
+                        }
+                    }
+                },
+                "podAnnotations": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "resources": {
+                    "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.core.v1.ResourceRequirements",
+                    "type": "object",
+                    "description": "Resources of the server container.",
+                    "properties": {
+                        "limits": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "memory": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "requests": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "cpu": {
+                                    "type": "string"
+                                },
+                                "memory": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "unevaluatedProperties": false
+                },
+                "syncIntervalSeconds": {
+                    "type": "integer",
+                    "description": "Seconds between two syncs: git fetch, re-index, embed the changed pages.",
+                    "minimum": 30
+                },
+                "syncResources": {
+                    "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.core.v1.ResourceRequirements",
+                    "type": "object",
+                    "description": "Resources of the sync and init containers.",
+                    "properties": {
+                        "limits": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "memory": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "requests": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "cpu": {
+                                    "type": "string"
+                                },
+                                "memory": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "unevaluatedProperties": false
+                },
+                "tmpSizeLimit": {
+                    "type": "string",
+                    "description": "Size limit of the `/tmp` emptyDir (the root filesystem is read-only)."
+                },
+                "tolerations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/_definitions.json/definitions/io.k8s.api.core.v1.Toleration",
+                        "type": "object",
+                        "unevaluatedProperties": false
+                    }
+                }
+            }
+        },
         "subscriptionID": {
             "type": "string"
         }

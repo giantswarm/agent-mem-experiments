@@ -1,0 +1,65 @@
+{{- if .Values.qmd.enabled }}
+{{- include "agent-mem.qmd.validate" . }}
+{{- $q := .Values.qmd }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent-mem.fullname" (dict "root" $ "component" "qmd") }}-config
+  labels:
+    {{- include "agent-mem.labels" (dict "root" $ "component" "qmd") | nindent 4 }}
+data:
+  # qmd's own config, copied to the data volume at start: qmd writes lock files beside it.
+  index.yml: |
+    {{- include "agent-mem.qmd.models" . | nindent 4 }}
+    collections:
+      {{ $q.kb.collection }}:
+        path: {{ printf "/data/kb/%s" (trimPrefix "/" $q.kb.path) | clean | quote }}
+        pattern: "**/*.md"
+        {{- with $q.kb.ignore }}
+        ignore:
+          {{- range . }}
+          - {{ . | quote }}
+          {{- end }}
+        {{- end }}
+        {{- with $q.kb.context }}
+        context:
+          "/": {{ . | quote }}
+        {{- end }}
+  # `init` copies the config and makes a first pass; `loop` makes a pass every
+  # SYNC_INTERVAL seconds. A pass: shallow fetch of the branch, qmd update (re-index),
+  # qmd embed (only pages whose content changed).
+  sync.sh: |
+    #!/bin/sh
+    set -u
+    KB=/data/kb
+    key() {
+      install -m 0600 /etc/qmd-git/ssh /tmp/git-key
+      export GIT_SSH_COMMAND="ssh -i /tmp/git-key -o IdentitiesOnly=yes -o UserKnownHostsFile=/etc/qmd-git/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
+    }
+    pass() {
+      if [ -d "$KB/.git" ]; then
+        git -C "$KB" fetch --quiet --depth 1 origin "$KB_BRANCH" && git -C "$KB" reset --quiet --hard FETCH_HEAD
+      else
+        rm -rf "$KB" && git clone --quiet --depth 1 --single-branch --branch "$KB_BRANCH" "$KB_REMOTE" "$KB"
+      fi || { echo "sync: git fetch of $KB_BRANCH failed" >&2; return 1; }
+      qmd update || { echo "sync: qmd update failed" >&2; return 1; }
+      qmd embed || { echo "sync: qmd embed failed" >&2; return 1; }
+      echo "sync: $(git -C "$KB" rev-parse --short HEAD) indexed"
+    }
+    case "${1:-loop}" in
+      init)
+        mkdir -p /data/config /data/home /data/cache
+        cp /etc/qmd/index.yml /data/config/index.yml
+        key
+        # A failed first pass does not stop the server: the sync container retries.
+        pass || echo "sync: first pass failed, retrying in the sync container" >&2
+        ;;
+      loop)
+        key
+        while :; do
+          sleep "$SYNC_INTERVAL"
+          pass
+        done
+        ;;
+    esac
+{{- end }}

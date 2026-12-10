@@ -1,0 +1,23 @@
+{{- if .Values.qmd.enabled }}
+{{- $p := .Values.qmd.persistence }}
+{{- if not $p.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "agent-mem.fullname" (dict "root" $ "component" "qmd") }}-data
+  labels:
+    {{- include "agent-mem.labels" (dict "root" $ "component" "qmd") | nindent 4 }}
+  annotations:
+    # Kept on uninstall: the embeddings cost API calls to rebuild.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with $p.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size | quote }}
+{{- end }}
+{{- end }}

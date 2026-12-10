@@ -1,0 +1,26 @@
+{{- if .Values.qmd.enabled }}
+{{- $q := .Values.qmd }}
+{{- if $q.httpRoute.enabled }}
+{{- $fullname := include "agent-mem.fullname" (dict "root" $ "component" "qmd") }}
+# qmd's HTTP server has no authentication: the gateway checks an API key per client.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agent-mem.labels" (dict "root" $ "component" "qmd") | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ $fullname }}
+  apiKeyAuth:
+    credentialRefs:
+      - group: ""
+        kind: Secret
+        name: {{ $q.auth.existingSecret | quote }}
+    extractFrom:
+      - headers:
+          - {{ $q.auth.header | quote }}
+{{- end }}
+{{- end }}

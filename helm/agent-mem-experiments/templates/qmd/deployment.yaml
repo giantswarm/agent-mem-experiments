@@ -1,0 +1,152 @@
+{{- if .Values.qmd.enabled }}
+{{- include "agent-mem.qmd.validate" . }}
+{{- $q := .Values.qmd }}
+{{- $fullname := include "agent-mem.fullname" (dict "root" $ "component" "qmd") }}
+{{- $image := printf "%s/%s:%s" $q.image.registry $q.image.name ($q.image.tag | default $.Chart.AppVersion) }}
+{{- $env := list
+  (dict "name" "HOME" "value" "/data/home")
+  (dict "name" "XDG_CACHE_HOME" "value" "/data/cache")
+  (dict "name" "QMD_CONFIG_DIR" "value" "/data/config")
+  (dict "name" "NO_COLOR" "value" "1")
+  (dict "name" "NODE_LLAMA_CPP_SKIP_DOWNLOAD" "value" "true") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "agent-mem.labels" (dict "root" $ "component" "qmd") | nindent 4 }}
+spec:
+  # One writer of the index on a ReadWriteOnce volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "agent-mem.selectorLabels" (dict "root" $ "component" "qmd") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/qmd/configmap.yaml") . | sha256sum }}
+        {{- with $q.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "agent-mem.labels" (dict "root" $ "component" "qmd") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $fullname }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Copies the config and makes the first sync, so the server starts on an index.
+        - name: init
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ $q.image.pullPolicy }}
+          command: ["sh", "/etc/qmd/sync.sh", "init"]
+          env:
+            {{- toYaml $env | nindent 12 }}
+            {{- include "agent-mem.qmd.syncEnv" . | nindent 12 }}
+          {{- with $q.syncResources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "agent-mem.qmd.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "agent-mem.qmd.syncMounts" . | nindent 12 }}
+      containers:
+        - name: server
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ $q.image.pullPolicy }}
+          command: ["qmd", "mcp", "--http", "--host", "0.0.0.0", "--port", "8181"]
+          env:
+            {{- toYaml $env | nindent 12 }}
+            # Query embeddings call the API too.
+            - name: QMD_EMBED_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $q.embedding.existingSecret | quote }}
+                  key: {{ $q.embedding.secretKey | quote }}
+            # Binding 0.0.0.0 turns qmd's Host check off; naming the public hosts turns it on.
+            - name: QMD_ALLOWED_HOSTS
+              value: {{ join "," $q.httpRoute.hostnames | quote }}
+          ports:
+            - name: http
+              containerPort: 8181
+              protocol: TCP
+          # TCP probes: an HTTP probe from the kubelet carries the pod IP as Host,
+          # which qmd's Host check refuses.
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          {{- with $q.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "agent-mem.qmd.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: sync
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ $q.image.pullPolicy }}
+          command: ["sh", "/etc/qmd/sync.sh", "loop"]
+          env:
+            {{- toYaml $env | nindent 12 }}
+            {{- include "agent-mem.qmd.syncEnv" . | nindent 12 }}
+          {{- with $q.syncResources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "agent-mem.qmd.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "agent-mem.qmd.syncMounts" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-config
+        - name: git
+          secret:
+            secretName: {{ $q.git.existingSecret | quote }}
+            defaultMode: 0440
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" $fullname) $q.persistence.existingClaim }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ $q.tmpSizeLimit }}
+      {{- with $q.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $q.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $q.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

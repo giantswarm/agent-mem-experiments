@@ -10,7 +10,7 @@ appVersion: 0.1.0
 name: agent-mem-experiments
 
 # Please describe what the app provides in a sentence or two.
-description: PoC of shared agent memory servers (agentmemory and Cartographer) for Claude Code, Claude Desktop and Gemini. One component per release.
+description: PoC of shared agent memory servers (agentmemory, Cartographer and qmd search) for Claude Code, Claude Desktop and Gemini. One component per release.
 
 # URL of the GitHub repository that is the source of this Chart.yaml file.
 home: https://github.com/giantswarm/agent-mem-experiments
@@ -24,6 +24,7 @@ sources:
 - https://github.com/giantswarm/agent-mem-experiments
 - https://github.com/rohitg00/agentmemory
 - https://github.com/BeppeTemp/cartographer
+- https://github.com/tobi/qmd
 version: 0.0.0-dev
 annotations:
   # Adapt to 'giantswarm' if this application is not to be deployed by customers
