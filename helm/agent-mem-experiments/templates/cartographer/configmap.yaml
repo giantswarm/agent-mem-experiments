@@ -55,7 +55,7 @@ data:
               maps: {{ list (include "agent-mem.cartographer.teamMap" .) | toJson }}
         {{- end }}
         {{- range $c.auth.users }}
-        {{- if and (not .admin) .writeMaps }}
+        {{- if and (not .admin) (not .readOnly) .writeMaps }}
         - name: user-{{ .id }}
           rules:
             - kb: {{ $kb }}
@@ -67,7 +67,9 @@ data:
         {{- range $c.auth.users }}
         - id: {{ .id }}
           token: ${{ printf "{%s}" (include "agent-mem.cartographer.tokenEnv" .id) }}
-          {{- if not .admin }}
+          {{- if .readOnly }}
+          roles: ["reader"]
+          {{- else if not .admin }}
           {{- $roles := list "reader" }}
           {{- if $c.auth.sharedWriteMaps }}
           {{- $roles = append $roles "shared-writer" }}

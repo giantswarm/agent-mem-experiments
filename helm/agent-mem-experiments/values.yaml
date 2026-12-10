@@ -219,9 +219,10 @@ cartographer:
     # -- Maps every non-admin user writes, besides their team maps.
     sharedWriteMaps:
       - topics
-    # -- Token holders. `admin: true` grants everything. Everyone else reads the whole KB and
-    # writes `sharedWriteMaps`, the maps of `teams`, and `writeMaps`.
-    users:  # @schema item: object; itemProperties: {"id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "admin": {"type": "boolean"}, "teams": {"type": "array", "items": {"type": "string"}}, "writeMaps": {"type": "array", "items": {"type": "string"}}}
+    # -- Token holders. `admin: true` grants everything. `readOnly: true` reads the whole KB and
+    # writes nothing. Everyone else reads the whole KB and writes `sharedWriteMaps`, the maps of
+    # `teams`, and `writeMaps`.
+    users:  # @schema item: object; itemProperties: {"id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "admin": {"type": "boolean"}, "readOnly": {"type": "boolean"}, "teams": {"type": "array", "items": {"type": "string"}}, "writeMaps": {"type": "array", "items": {"type": "string"}}}
       - id: admin
         admin: true
       - id: lukasz

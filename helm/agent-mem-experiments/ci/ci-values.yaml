@@ -10,6 +10,15 @@ cartographer:
   enabled: true
   auth:
     existingSecret: cartographer-tokens
+    # Every kind of user: admin, team member with extra write maps, read-only.
+    users:
+      - id: admin
+        admin: true
+      - id: lukasz
+        teams: [bumblebee]
+        writeMaps: [company, people]
+      - id: reviewer
+        readOnly: true
   credentials:
     existingSecret: cartographer-credentials
   ui:

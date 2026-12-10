@@ -47,6 +47,9 @@ Cartographer helpers. Called with the root context ($) unless noted.
 {{- if and .admin (or .teams .writeMaps) -}}
 {{- fail (printf "cartographer.auth.users: %q is admin; teams and writeMaps do not apply" .id) -}}
 {{- end -}}
+{{- if and .readOnly (or .admin .teams .writeMaps) -}}
+{{- fail (printf "cartographer.auth.users: %q is readOnly; admin, teams and writeMaps do not apply" .id) -}}
+{{- end -}}
 {{- $user := .id -}}
 {{- range .teams -}}
 {{- if not (has . $c.auth.teams) -}}
