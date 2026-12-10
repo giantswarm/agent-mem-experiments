@@ -7,7 +7,8 @@
   (dict "name" "HOME" "value" "/data/home")
   (dict "name" "XDG_CACHE_HOME" "value" "/data/cache")
   (dict "name" "QMD_CONFIG_DIR" "value" "/data/config")
-  (dict "name" "NO_COLOR" "value" "1") }}
+  (dict "name" "NO_COLOR" "value" "1")
+  (dict "name" "NODE_LLAMA_CPP_SKIP_DOWNLOAD" "value" "true") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

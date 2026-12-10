@@ -12,7 +12,8 @@
 # Also qmd (npm @tobilu/qmd) with git and ssh, for the qmd component. qmd runs
 # with remote embeddings only, so the image carries no llama.cpp binaries or
 # GGUF models: optional dependencies are left out, except the sqlite-vec
-# extension of TARGETARCH, and node-llama-cpp's llama.cpp sources are removed.
+# extension of TARGETARCH, node-llama-cpp's postinstall neither downloads nor
+# builds llama.cpp (NODE_LLAMA_CPP_SKIP_DOWNLOAD), and its sources are removed.
 #
 # Differences from upstream deploy/Dockerfile:
 #   - no root entrypoint, gosu or chown: the image runs as UID 1000 and the
@@ -95,7 +96,7 @@ WORKDIR /opt/qmd
 RUN set -eu; \
   case "${TARGETARCH:-amd64}" in amd64) A=x64 ;; arm64) A=arm64 ;; *) echo "unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; esac; \
   printf '{"name":"qmd-image","version":"1.0.0","private":true}\n' > package.json; \
-  npm install "@tobilu/qmd@${QMD_VERSION}" "sqlite-vec-linux-${A}@${SQLITE_VEC_VERSION}" --omit=optional --no-fund --no-audit; \
+  NODE_LLAMA_CPP_SKIP_DOWNLOAD=true npm install "@tobilu/qmd@${QMD_VERSION}" "sqlite-vec-linux-${A}@${SQLITE_VEC_VERSION}" --omit=optional --no-fund --no-audit; \
   rm -rf node_modules/node-llama-cpp/llama; \
   npm cache clean --force; \
   test "$(node -p "require('./node_modules/@tobilu/qmd/package.json').version")" = "${QMD_VERSION}"; \
