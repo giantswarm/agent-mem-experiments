@@ -26,7 +26,8 @@ scripts/import/                   imports the screened sample, or all of agent-m
 scripts/qmd-deploy-key.sh         creates qmd's read-only deploy key of the KB and its Secret (once)
 scripts/cartographer-mcp-headers.sh  headersHelper: reads your Cartographer token from 1Password
 docs/qmd.md                       qmd: how it runs, deploying, connecting, searching
-docs/user-guide.md                users: how the memory works, enrolling, connecting with the token from 1Password
+docs/how-it-works.md              users: how the parts work together and where the data is stored
+docs/user-guide.md                users: enrolling and connecting your agent, with the token from 1Password
 docs/chart-conventions.md         how the chart is laid out and the platform rules it follows
 ```
 
@@ -123,8 +124,8 @@ You get two secrets privately: the agentmemory secret (shared) and your own Cart
 token. Keep both in 1Password; never commit them or paste them into a chat. Admins create
 the token as described in [Enrolling Cartographer users](docs/enrollment.md).
 
-To connect Cartographer and qmd, follow the [user guide](docs/user-guide.md). It also shows
-how the parts work together, and it keeps your token only in 1Password.
+To connect Cartographer and qmd, follow the [user guide](docs/user-guide.md). It keeps your
+token only in 1Password. [How it works](docs/how-it-works.md) shows how the parts work together.
 
 ### agentmemory
 
