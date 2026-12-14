@@ -66,13 +66,7 @@ Release `qmd` of the chart, `qmd.enabled: true`, on `gazelle/operations`. One po
 
 ## Connecting your agent
 
-Claude Code, with your Cartographer token:
-
-```bash
-claude mcp add --transport http --scope user qmd \
-  https://qmd.operations.awsprod.gigantic.io/mcp \
-  --header "x-api-key: <your Cartographer token>"
-```
+See the [user guide](user-guide.md). qmd uses your Cartographer token from 1Password.
 
 ## Searching
 

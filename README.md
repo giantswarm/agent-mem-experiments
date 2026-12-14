@@ -24,7 +24,9 @@ scripts/agentmemory-smoke-test.sh end-to-end checks against an agentmemory serve
 scripts/kb-bootstrap.sh           turns giantswarm/agent-mem-experiments-kb into a Cartographer KB (once)
 scripts/import/                   imports the screened sample, or all of agent-memory, into the servers
 scripts/qmd-deploy-key.sh         creates qmd's read-only deploy key of the KB and its Secret (once)
+scripts/cartographer-mcp-headers.sh  headersHelper: reads your Cartographer token from 1Password
 docs/qmd.md                       qmd: how it runs, deploying, connecting, searching
+docs/user-guide.md                users: how the memory works, enrolling, connecting with the token from 1Password
 docs/chart-conventions.md         how the chart is laid out and the platform rules it follows
 ```
 
@@ -121,6 +123,9 @@ You get two secrets privately: the agentmemory secret (shared) and your own Cart
 token. Keep both in 1Password; never commit them or paste them into a chat. Admins create
 the token as described in [Enrolling Cartographer users](docs/enrollment.md).
 
+To connect Cartographer and qmd, follow the [user guide](docs/user-guide.md). It also shows
+how the parts work together, and it keeps your token only in 1Password.
+
 ### agentmemory
 
 **Claude Code** (0.9.35 plugin). Stop any local agentmemory daemon first, then:
@@ -155,22 +160,7 @@ When the plugin asks for its settings:
 
 ### Cartographer
 
-**Claude Code**, tools only:
-
-```bash
-claude mcp add --transport http --scope user gs-memory \
-  https://cartographer.operations.awsprod.gigantic.io/mcp/routed \
-  --header "Authorization: Bearer <your Cartographer token>"
-```
-
-**Claude Code** with Cartographer's skills and hooks (needs the `cartographer` binary; writes
-skills to `~/.claude/skills/`, a block in `~/.claude/CLAUDE.md` and a 0600 token file):
-
-```bash
-export CARTOGRAPHER_TOKEN=<your Cartographer token>
-cartographer connect claude --server-url https://cartographer.operations.awsprod.gigantic.io/mcp \
-  --auth --token-env CARTOGRAPHER_TOKEN --no-input
-```
+**Claude Code:** see the [user guide](docs/user-guide.md).
 
 **Claude Desktop.** Custom connectors take OAuth only, and Cartographer has bearer tokens,
 so use a local stdio bridge (not yet tested):
@@ -190,13 +180,8 @@ so use a local stdio bridge (not yet tested):
 
 ### qmd
 
-```bash
-claude mcp add --transport http --scope user qmd \
-  https://qmd.operations.awsprod.gigantic.io/mcp \
-  --header "x-api-key: <your Cartographer token>"
-```
-
-How to search it: [qmd, Searching](docs/qmd.md#searching).
+**Claude Code:** see the [user guide](docs/user-guide.md). How to search it:
+[qmd, Searching](docs/qmd.md#searching).
 
 ### What to try
 
