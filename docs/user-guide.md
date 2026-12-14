@@ -41,7 +41,13 @@ REF='op://<vault>/<item>/<field>'    # the reference you copied
 helper_cmd() { jq -rn --arg s "$HELPER" --arg k "$1" --arg r "$REF" '[$s, $k, $r] | @sh'; }
 ```
 
-Without a reference, the script reads `op://Employee/Cartographer/credential`.
+Without a reference, the script reads `op://Employee/Cartographer/credential`. The script
+keeps the token for 12 hours in a cache file, `$XDG_RUNTIME_DIR/cartographer-token-<number>`
+(else in `$TMPDIR`, else in `/tmp`). To read 1Password again, remove the cache:
+
+```bash
+rm "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"/cartographer-token-*
+```
 
 ## 4. Check the token
 
@@ -134,7 +140,8 @@ fi
 
 The command shows each file that holds the token, then `search done`. If it does not show
 `search done`, 1Password did not give the token and the search did not run. Remove the token
-from each file it shows, apart from `~/.cartographer-token` if you keep it. Also clear the
+from each file it shows, apart from `~/.cartographer-token` if you keep it. The search does
+not look at the script's cache file, which holds the token on purpose. Also clear the
 token from your clipboard history, and close shells where you exported it.
 
 ## 8. Optional: the gs-memory plugin
@@ -164,11 +171,11 @@ that you can push, and finds your team. Run `/gs-memory:pipeline` about once a w
 
 ## Troubleshooting
 
-- **A server does not connect after a restart.** Claude Code stops a `headersHelper` after
-  10 seconds. When 1Password is locked, `op read` waits for your approval and can take
-  longer. Unlock 1Password, then reconnect with `/mcp`.
-- **`401` from a server.** Do the check in step 4. If it also gives `401`, the server does
-  not know the token in 1Password: ask your admin.
+- **A server does not connect.** Claude Code stops a `headersHelper` after 10 seconds. When
+  the cache is empty or older than 12 hours and 1Password is locked, `op read` waits for
+  your approval and can take longer. Unlock 1Password, then reconnect with `/mcp`.
+- **`401` from a server.** Remove the cache (step 3), then do the check in step 4. If it
+  still gives `401`, the server does not know the token in 1Password: ask your admin.
 - **A write is refused on a page that you can read.** Your token cannot write that map.
   Write to your team's map or `topics`, or ask an admin for access.
 - **The token is back in `~/.claude.json`.** A session that started with an old

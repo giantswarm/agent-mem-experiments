@@ -112,5 +112,9 @@ You have one personal Cartographer token for both servers:
 - An admin keeps it in the `cartographer-tokens` Secret (see [enrollment](enrollment.md)).
   When the admin removes it, you lose access to both servers.
 
-[`scripts/cartographer-mcp-headers.sh`](../scripts/cartographer-mcp-headers.sh) reads the
-token from 1Password each time Claude Code connects, so `~/.claude.json` does not keep it.
+[`scripts/cartographer-mcp-headers.sh`](../scripts/cartographer-mcp-headers.sh) gives the
+token to Claude Code each time it connects, so `~/.claude.json` does not keep it. The script
+reads the token from 1Password and keeps it for 12 hours in a cache file that only you can
+read: `$XDG_RUNTIME_DIR/cartographer-token-<number>`. On Linux that folder is in memory, and
+the system clears it when you log out. 1Password asks for approval at most once in 12
+hours, not at each start of Claude Code.
