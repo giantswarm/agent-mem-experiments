@@ -45,14 +45,26 @@ map, `company`, `people` and `topics`; a read-only user to nothing.
 # a team member; a team that is not in the list yet is added
 scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet --user jane --team octopus --pr
 
+# the same, and store the token in 1Password
+scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet --user jane --team octopus \
+  --op-vault '<a vault that jane can read>' --pr
+
 # a read-only user
 scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet --user reviewer --read-only --pr
 ```
 
 - It reads the existing tokens from the Secret file when you hold the private key, otherwise
   from the cluster (`KUBE_CONTEXT` picks the kubectl context).
-- The new token goes to the clipboard, or to `--token-file PATH`. It is never committed in
-  clear or put on a command line. Hand it over in 1Password (step 6).
+- The new token goes to 1Password with `--op-vault VAULT`: the script makes the API
+  Credential item `cartographer-<id>`, with the token in the field `credential`, and shows its
+  reference `op://VAULT/cartographer-<id>/credential`. Give the user access to the item and
+  that reference. The user sets it as `REF` in step 3 of the [user guide](user-guide.md),
+  and `scripts/cartographer-mcp-headers.sh` reads the token from it.
+- The script checks the vault and the item name before it changes anything. If `op` fails at
+  the end, the script gives you the token the other way.
+- Without `--op-vault`, the token goes to `--token-file PATH` or to the clipboard. Hand it
+  over in 1Password (step 6).
+- The token is never committed in clear or put on a command line.
 - For a new team it creates the map `team-<slug>` when `CARTOGRAPHER_ADMIN_TOKEN` is set;
   otherwise create it as in [A new team](#a-new-team).
 - Without `--pr` it only commits; push the branch and open the pull request yourself.
