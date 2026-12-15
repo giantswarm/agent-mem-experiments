@@ -47,5 +47,5 @@ else
     { mv -f "$tmp" "$cache" 2>/dev/null || rm -f "$tmp"; } || true
 fi
 
-# jq escapes the value, so the output is always valid JSON.
-jq -cn --arg h "$header" --arg v "$prefix$token" '{($h): $v}'
+# jq escapes the value, so the output is always valid JSON; stdin keeps the token off jq's argv.
+printf %s "$prefix$token" | jq -Rsc --arg h "$header" '{($h): .}'

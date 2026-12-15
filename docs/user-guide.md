@@ -116,11 +116,19 @@ jq --arg h "$(helper_cmd bearer)" '.mcpServers.cartographer |= (
 ```
 
 `cartographer connect` also writes the token to `~/.cartographer-token` (mode `0600`). The
-hook at session start uses that file to update the skills. Choose one:
+hook at session start uses that file to update the skills. Your machine can then keep the
+token in two files apart from 1Password:
+
+| File | Written by | Removed by |
+|---|---|---|
+| `~/.cartographer-token` | `cartographer connect` | you only: `rm ~/.cartographer-token` |
+| `$XDG_RUNTIME_DIR/cartographer-token-<number>` | the script, at each 1Password read | logout or reboot (tmpfs), or `rm` as in step 3; the script reads 1Password again after 12 hours |
+
+For `~/.cartographer-token`, choose one:
 
 - Keep the file. Your skills stay up to date, and your disk has one copy of the token.
-- Delete it. 1Password then keeps the only copy. The hook fails without a message, and you
-  run `cartographer connect` again to update the skills.
+- Delete it. The disk then has no copy, but the cache file stays until logout. The hook
+  fails without a message, and you run `cartographer connect` again to update the skills.
 
 ## 7. Check the connection
 
