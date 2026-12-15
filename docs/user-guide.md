@@ -49,6 +49,9 @@ keeps the token for 12 hours in a cache file, `$XDG_RUNTIME_DIR/cartographer-tok
 rm "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"/cartographer-token-*
 ```
 
+If `CARTOGRAPHER_TOKEN` is set and not empty in the environment that starts Claude Code, the
+script uses its value. It then does not read 1Password or the cache.
+
 ## 4. Check the token
 
 ```bash

@@ -11,6 +11,9 @@
 # op://Employee/Cartographer/credential. The token never lands in ~/.claude.json, in
 # your shell environment or on a command line.
 #
+# A non-empty $CARTOGRAPHER_TOKEN wins: the script then reads neither 1Password nor the
+# cache, and writes no cache.
+#
 # So that 1Password does not ask on every Claude Code start, the token is cached for
 # 12 hours in a 0600 file in $XDG_RUNTIME_DIR (a per-user tmpfs on Linux, cleared at
 # logout), else $TMPDIR, else /tmp. Remove the cache to read 1Password again:
@@ -32,7 +35,9 @@ ref="${2:-op://Employee/Cartographer/credential}"
 
 cache="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/cartographer-token-$(printf %s "$ref" | cksum | cut -d' ' -f1)"
 # -O: in a shared /tmp, never trust a file that another user created.
-if [ -s "$cache" ] && [ -O "$cache" ] && [ -n "$(find "$cache" -mmin -720)" ]; then
+if [ -n "${CARTOGRAPHER_TOKEN:-}" ]; then
+  token="$CARTOGRAPHER_TOKEN"
+elif [ -s "$cache" ] && [ -O "$cache" ] && [ -n "$(find "$cache" -mmin -720)" ]; then
   token="$(cat "$cache")"
 else
   token="$(op read --no-newline "$ref")"
