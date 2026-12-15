@@ -125,7 +125,8 @@ token. Keep both in 1Password; never commit them or paste them into a chat. Admi
 the token as described in [Enrolling Cartographer users](docs/enrollment.md).
 
 To connect Cartographer and qmd, follow the [user guide](docs/user-guide.md). It keeps your
-token only in 1Password. [How it works](docs/how-it-works.md) shows how the parts work together.
+token out of `~/.claude.json`: 1Password holds it, and a local cache file keeps a copy for up
+to 12 hours. [How it works](docs/how-it-works.md) shows how the parts work together.
 
 ### agentmemory
 

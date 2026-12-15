@@ -116,5 +116,6 @@ You have one personal Cartographer token for both servers:
 token to Claude Code each time it connects, so `~/.claude.json` does not keep it. If
 `CARTOGRAPHER_TOKEN` is set, the script uses it. Else the script reads the token from 1Password and keeps it for 12 hours in a cache file that only you can
 read: `$XDG_RUNTIME_DIR/cartographer-token-<number>`. On Linux that folder is in memory, and
-the system clears it when you log out. 1Password asks for approval at most once in 12
+the system clears it when you log out. Without `XDG_RUNTIME_DIR` (for example on macOS) the
+file goes to `$TMPDIR` or `/tmp`, and stays there until you remove it. 1Password asks for approval at most once in 12
 hours, not at each start of Claude Code.

@@ -122,13 +122,14 @@ token in two files apart from 1Password:
 | File | Written by | Removed by |
 |---|---|---|
 | `~/.cartographer-token` | `cartographer connect` | you only: `rm ~/.cartographer-token` |
-| `$XDG_RUNTIME_DIR/cartographer-token-<number>` | the script, at each 1Password read | logout or reboot (tmpfs), or `rm` as in step 3; the script reads 1Password again after 12 hours |
+| `$XDG_RUNTIME_DIR/cartographer-token-<number>`, else in `$TMPDIR` or `/tmp` | the script, at each 1Password read | `rm` as in step 3. Logout or reboot clears it only in `$XDG_RUNTIME_DIR` (tmpfs). After 12 hours the script ignores it and writes a new one. |
 
 For `~/.cartographer-token`, choose one:
 
 - Keep the file. Your skills stay up to date, and your disk has one copy of the token.
-- Delete it. The disk then has no copy, but the cache file stays until logout. The hook
-  fails without a message, and you run `cartographer connect` again to update the skills.
+- Delete it. The cache file of the script still keeps a copy until you remove it, or until
+  logout if it is in `$XDG_RUNTIME_DIR`. The hook fails without a message, and you run
+  `cartographer connect` again to update the skills.
 
 ## 7. Check the connection
 
