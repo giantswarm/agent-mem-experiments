@@ -1,121 +1,91 @@
 # How the shared agent memory works
 
-The parts of this PoC, where each one keeps its data, and how agents read and write it. To
-connect your agent, see the [user guide](user-guide.md).
+A memory is a short markdown page with a fact that an agent can use later. Examples are a
+decision, a convention, or how a system works. When memories are shared, your agents and other
+teams' agents can use them. This PoC keeps memories in git, and agents read and write them over
+MCP. To connect your agent, see the [user guide](user-guide.md).
 
 ```mermaid
 flowchart LR
-  subgraph laptop["Your laptop"]
-    agent["Claude Code"]
-    cskills["Cartographer skills + hooks<br/>(cartographer connect)"]
-    gskills["gs-memory plugin skills<br/>(capture, recall, pipeline)"]
-    helper["scripts/cartographer-mcp-headers.sh"]
-    op[("1Password<br/>your token")]
-    clone[("~/.claude/gs-memory/clone")]
-  end
+  agent["Your agent"]
+  carto["Cartographer<br/>MCP: read + write"]
+  qmd["qmd<br/>MCP: search, read-only"]
+  plugin["gs-memory plugin"]
+  kb[("agent-mem-experiments-kb<br/>branch kb")]
+  am[("agent-memory<br/>branch main")]
 
-  subgraph cluster["gazelle / operations"]
-    gw["Envoy Gateway<br/>checks the token"]
-    carto["Cartographer<br/>MCP, per-map write roles"]
-    qmd["qmd<br/>MCP, read-only search"]
-    openai["OpenAI embeddings"]
-  end
-
-  kbrepo[("giantswarm/agent-mem-experiments-kb<br/>branch kb")]
-  amrepo[("giantswarm/agent-memory<br/>branch main")]
-
-  agent --> cskills & gskills
-  agent -- "MCP: search, read, write" --> gw
-  helper -- "op read" --> op
-  agent -. "headersHelper on connect" .-> helper
-  gw -- "Authorization: Bearer" --> carto
-  gw -- "x-api-key" --> qmd
-  carto -- "one commit per write" --> kbrepo
-  kbrepo -- "clone + re-index every 5 min" --> qmd
-  qmd --- openai
-  gskills -- "git commit + push" --> clone --> amrepo
-  amrepo -. "scripts/import (operator, not automatic)" .-> kbrepo
+  agent -- "write" --> carto -- "1 commit per write" --> kb
+  agent -- "write" --> plugin -- "git push" --> am
+  agent -- "read" --> carto
+  agent -- "search" --> qmd
+  kb -- "re-index every 5 min" --> qmd
 ```
 
-## Where the knowledge is stored
+## 1. How storing memories works
 
-| Store | What it holds | Who writes it |
+There are two write paths. They write to different repositories. Nothing copies a memory from
+one to the other automatically: an operator copied `agent-memory` into the KB once, with
+[`scripts/import`](../scripts/import/README.md).
+
+| | Cartographer | gs-memory plugin |
 |---|---|---|
-| `giantswarm/agent-mem-experiments-kb`, branch `kb` | The Cartographer KB `gs-memory`: markdown pages in maps (`data/<map>/`) | Only Cartographer, one git commit per write |
-| qmd's volume on the cluster | A read-only clone of that branch, with a search index and embeddings | Only qmd |
-| `giantswarm/agent-memory`, branch `main` | The company's central agent memory | The gs-memory plugin on your laptop, with `git push` |
-| 1Password | Your Cartographer token | You and the admin who enrolled you |
+| Writes to | the KB `gs-memory`: `giantswarm/agent-mem-experiments-kb`, branch `kb` | `giantswarm/agent-memory`, branch `main` |
+| How | MCP tools such as `concept_write` and `concept_batch` | `git commit` and `git push` from a clone on your laptop |
+| When | when your agent decides to, or when a Cartographer skill tells it to | `/gs-memory:capture` (one fact), or `/gs-memory:pipeline` (a batch from your `remember` vault, about once a week) |
+| Checks | the server refuses a write that adds a broken link, a missing index entry or an orphan page | none |
+| Where you can write | your team's map (`team-<slug>`) and `topics`; other maps need an admin | everywhere, if you have push access |
+| qmd finds it | yes | no |
 
-An operator filled the KB from `giantswarm/agent-memory` once, with
-[`scripts/import`](../scripts/import/README.md). The import does not run by itself: a fact
-pushed to `agent-memory` does not appear in Cartographer.
+You can use none, one or both:
 
-## Cartographer
+- **None.** Your agent only reads, and you add nothing to the shared memory.
+- **Cartographer only.** This is the path that this PoC tests.
+- **gs-memory only.** This is the company's current central memory.
+- **Both.** The two paths do not share data. Write each fact to only one of them. Two copies
+  of a fact can become different.
 
-[Cartographer](https://github.com/BeppeTemp/cartographer) serves the KB `gs-memory` over
-MCP. Agents read and write pages with its tools: `search`, `graph_context`, `concept_read`,
-`concept_write`, `concept_batch` and others.
+## 2. How reading memories works
 
-- **Maps.** A map is a top-level folder of the KB: `company`, `people`, `topics`, one
-  `team-<slug>` per team, and customer maps. Everyone reads every map.
-- **Write roles.** You write your team's map and `topics`. An admin can give you more maps.
-  Customer maps and the maps of other teams are admin-only.
-- **Every write is a git commit** on branch `kb`, with your user id in a
-  `Cartographer-Token` trailer. Before it commits, the server checks the write for broken
-  links, missing index entries and orphan pages, and refuses a write that adds one.
-- **The KB's own rules** are in its `instructions.md`. The server sends them to your agent,
-  and the `kb_guide` tool returns them on demand.
+Two MCP servers read the KB. Both use your personal Cartographer token.
 
-An agent uses Cartographer in one of two ways:
+| | Cartographer | qmd |
+|---|---|---|
+| Finds pages by | keywords (`search`) and links between pages (`graph_context`) | meaning (`query` with `lex`, `vec` or `hyde` searches) |
+| Reads a page with | `concept_read` | `get`, `multi_get` |
+| Shows a new write | at once | after up to 5 minutes |
+| Writes | yes | never |
 
-- **MCP tools only.** The agent calls the tools when it decides to.
-- **Skills and hooks**, installed by `cartographer connect`. The skills are procedures for
-  larger jobs, for example `cartographer-kb-ingest` (merge a source into the KB) and
-  `cartographer-kb-answer` (answer from the KB with sources). A hook at session start runs
-  `cartographer sync`, which keeps the skills up to date. A hook after each tool call shows
-  the write findings.
+Connect both servers. Ask your agent a question in plain words, and the agent selects the tools:
 
-## qmd
+- To find a page when you do not know its words, the agent uses qmd.
+- To read a page, follow its links or change it, the agent uses Cartographer.
 
-Cartographer's `search` finds keywords only. [qmd](https://github.com/tobi/qmd) also
-searches the same pages by meaning:
+The qmd result `gs-memory/<map>/<page>.md` is the Cartographer page `<map>/<page>`. For search
+examples, see [qmd](qmd.md#searching).
 
-1. It clones branch `kb` read-only and re-indexes it every 5 minutes.
-2. It sends changed pages, and your queries, to OpenAI `text-embedding-3-small`.
-3. It serves the `query`, `get` and `multi_get` tools over MCP.
+Neither server reads `giantswarm/agent-memory`. To read it, use `/gs-memory:recall`.
 
-qmd never writes. A result `gs-memory/<map>/<page>.md` is the Cartographer page
-`<map>/<page>`: find a page with qmd, then read or change it with Cartographer. A new page
-appears in qmd within about 5 minutes. Operator details: [qmd](qmd.md).
+## 3. How memories are stored in git
 
-## The gs-memory plugin
+Each memory is one markdown file:
 
-The `gs-memory` plugin of the [giantswarm/claude-code](https://github.com/giantswarm/claude-code)
-marketplace manages three tiers: your personal `remember` vault, Claude Code's per-project
-memory, and the central `giantswarm/agent-memory` repository. It writes to the central tier
-through a local clone, commits to `main` and pushes at once:
+- **Cartographer:** `data/<map>/<page>.md` on branch `kb` of
+  `giantswarm/agent-mem-experiments-kb`. Each write is one commit. The commit subject is the
+  tool (`concept_write`). The `Cartographer-Token` trailer is the user id, and the `Reason`
+  trailer tells why.
+- **gs-memory:** a file in `giantswarm/agent-memory`. Each capture is one commit by your git
+  identity.
 
-- `/gs-memory:capture` saves one fact for the team or the company.
-- `/gs-memory:pipeline`, about once a week, mines your `remember` vault for proposals that
-  you approve in one batch.
-- `/gs-memory:recall` searches all tiers.
+To see what was written and when, read the git history. You need read access to the
+repository. On GitHub, the commit list of the branch shows the same data.
 
-The plugin does not use Cartographer or qmd.
+```bash
+git clone -b kb https://github.com/giantswarm/agent-mem-experiments-kb.git
+cd agent-mem-experiments-kb
+F='%h %ad %(trailers:key=Cartographer-Token,valueonly,separator=) %s: %(trailers:key=Reason,valueonly,separator=)'
+git log --date=short --format="$F"                    # all writes
+git log --date=short --format="$F" -- data/topics/    # the writes to one map
+git log -p -- data/topics/<page>.md                   # each change to one page
+```
 
-## Your token
-
-You have one personal Cartographer token for both servers:
-
-- Cartographer reads it from an `Authorization: Bearer` header. The Envoy Gateway checks it
-  for qmd in an `x-api-key` header.
-- It sets your write roles and your name in the commits.
-- An admin keeps it in the `cartographer-tokens` Secret (see [enrollment](enrollment.md)).
-  When the admin removes it, you lose access to both servers.
-
-[`scripts/cartographer-mcp-headers.sh`](../scripts/cartographer-mcp-headers.sh) gives the
-token to Claude Code each time it connects, so `~/.claude.json` does not keep it. If
-`CARTOGRAPHER_TOKEN` is set, the script uses it. Else the script reads the token from 1Password and keeps it for 12 hours in a cache file that only you can
-read: `$XDG_RUNTIME_DIR/cartographer-token-<number>`. On Linux that folder is in memory, and
-the system clears it when you log out. Without `XDG_RUNTIME_DIR` (for example on macOS) the
-file goes to `$TMPDIR` or `/tmp`, and stays there until you remove it. 1Password asks for approval at most once in 12
-hours, not at each start of Claude Code.
+To undo a write, ask an admin. Each write is one commit, so `git revert` removes it.

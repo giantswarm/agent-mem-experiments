@@ -26,7 +26,7 @@ scripts/import/                   imports the screened sample, or all of agent-m
 scripts/qmd-deploy-key.sh         creates qmd's read-only deploy key of the KB and its Secret (once)
 scripts/cartographer-mcp-headers.sh  headersHelper: reads your Cartographer token from 1Password
 docs/qmd.md                       qmd: how it runs, deploying, connecting, searching
-docs/how-it-works.md              users: how the parts work together and where the data is stored
+docs/how-it-works.md              users: how memories are written, read and kept in git
 docs/user-guide.md                users: enrolling and connecting your agent, with the token from 1Password
 docs/chart-conventions.md         how the chart is laid out and the platform rules it follows
 ```
