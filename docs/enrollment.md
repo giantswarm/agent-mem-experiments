@@ -38,7 +38,7 @@ the id upper-cased with `-` as `_` (`TOKEN_JANE_DOE`).
 ## Add a user with the script
 
 [`scripts/cartographer-add-user.sh`](../scripts/cartographer-add-user.sh) does steps 2 to 5
-below on a new branch of your fleet clone. A team member gets write access to their team's
+below in your fleet clone. A team member gets write access to their team's
 map, `company`, `people` and `topics`; a read-only user to nothing.
 
 ```bash
@@ -67,7 +67,22 @@ scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet --user revie
 - The token is never committed in clear or put on a command line.
 - For a new team it creates the map `team-<slug>` when `CARTOGRAPHER_ADMIN_TOKEN` is set;
   otherwise create it as in [A new team](#a-new-team).
-- Without `--pr` it only commits; push the branch and open the pull request yourself.
+- With `--pr`, the script makes the branch `cartographer-user-<id>` from `origin/main`, pushes
+  it and opens a pull request for this one user.
+- Without `--pr`, the script commits on the current branch of the clone, which must not be
+  `main`. Run it once for each user, then push the branch and open one pull request:
+
+  ```bash
+  git -C ../workload-clusters-fleet switch -c cartographer-users origin/main
+  for u in u1:t1 u2:t1; do
+    scripts/cartographer-add-user.sh --fleet ../workload-clusters-fleet \
+      --user "${u%%:*}" --team "${u#*:}" --op-vault '<vault>' || break
+  done
+  ```
+
+  Use `--op-vault` in each run. If you cannot decrypt the Secret, the script reads the tokens
+  from the cluster. The users that earlier runs added are not in the cluster yet, so the
+  script reads their tokens from 1Password. Without `--op-vault`, the second run stops.
 
 ## Add a user by hand
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Adds a Cartographer user of the PoC: a team member, or a read-only user.
 #
-# Works on a clone of giantswarm/workload-clusters-fleet. On a new branch it:
+# Works on a clone of giantswarm/workload-clusters-fleet. With --pr, on a new branch from
+# origin/main; without --pr, on the current branch (not main), so that several runs put
+# several users into one branch and one pull request. It:
 #   1. creates a random token and adds it as TOKEN_<ID> to the SOPS-encrypted Secret,
 #   2. adds the team to cartographer.auth.teams when it is not there yet,
 #   3. adds the user to cartographer.auth.users: a team member writes team-<team>, company,
@@ -37,7 +39,9 @@ Usage: $0 --fleet DIR --user ID (--team SLUG | --read-only) [--op-vault VAULT | 
   --op-vault VAULT   store the new token in 1Password: an API Credential item
                      cartographer-<id> in VAULT, token in the field credential
   --token-file PATH  write the new token to PATH (mode 0600, must not exist)
-  --pr               push the branch and open the pull request with gh
+  --pr               make the branch cartographer-user-<id> from origin/main, push it and
+                     open the pull request with gh; without --pr, commit on the current
+                     branch of DIR, which must not be main
 
 Environment:
   KUBE_CONTEXT              kubectl context of the operations cluster, used to read the
@@ -47,7 +51,8 @@ EOF
   exit "${1:-2}"
 }
 
-die() { echo "error: $*" >&2; exit 1; }
+HINT=  # how to undo a run that stopped halfway; set once the run changes the fleet clone
+die() { echo "error: $*" >&2; [ -z "$HINT" ] || echo "$HINT" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || die "$1 is required"; }
 
 FLEET= USER_ID= TEAM= READ_ONLY=false TOKEN_FILE= OP_VAULT= OPEN_PR=false
@@ -88,12 +93,18 @@ cd "$FLEET"
 [ -z "$(git status --porcelain)" ] || die "the working tree of $FLEET is not clean"
 
 KEY=TOKEN_$(printf '%s' "$USER_ID" | tr 'a-z-' 'A-Z_')
-BRANCH=cartographer-user-$USER_ID
-
-# --- branch from the newest main ------------------------------------------------------
-git fetch -q origin main
-git switch -q -c "$BRANCH" origin/main
-trap 'echo "stopped; the branch $BRANCH in $FLEET may hold partial changes: git -C $FLEET restore . && git -C $FLEET switch - && git -C $FLEET branch -D $BRANCH" >&2' ERR
+# --- the branch: a new one from the newest main with --pr, else the current one -------
+if $OPEN_PR; then
+  BRANCH=cartographer-user-$USER_ID
+  git fetch -q origin main
+  git switch -q -c "$BRANCH" origin/main
+  HINT="stopped; the branch $BRANCH in $FLEET may hold partial changes: git -C $FLEET restore . && git -C $FLEET switch - && git -C $FLEET branch -D $BRANCH"
+else
+  BRANCH=$(git symbolic-ref --short -q HEAD) || die "HEAD of $FLEET is detached: switch to a branch"
+  [ "$BRANCH" != main ] || die "$FLEET is on main: make a branch first, for example: git -C $FLEET switch -c cartographer-users origin/main"
+  HINT="stopped; $FLEET may hold partial changes on $BRANCH: git -C $FLEET restore ."
+fi
+trap 'echo "$HINT" >&2' ERR
 
 # --- 2 and 3: the team and the user in the ConfigMap ----------------------------------
 # A line-based edit that keeps every comment: appends to the lists under cartographer.auth.
@@ -174,6 +185,17 @@ else
   existing=$(kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} -n "$NAMESPACE" get secret cartographer-tokens -o json \
     | python3 -c 'import base64,json,sys; print(json.dumps({k: base64.b64decode(v).decode() for k, v in json.load(sys.stdin)["data"].items()}))')
   echo "existing tokens: from the cluster (you cannot decrypt the Secret file)"
+  # Users that earlier runs added on this branch are not in the cluster yet: their tokens
+  # come from 1Password, where those runs stored them.
+  for k in $(awk '/^stringData:/{f=1; next} /^[^ ]/{f=0} f && /^ +TOKEN_[A-Z0-9_]+:/{sub(/:.*/, ""); print $1}' "$SECRET"); do
+    printf '%s' "$existing" | python3 -c 'import json,sys; sys.exit(sys.argv[1] not in json.load(sys.stdin))' "$k" && continue
+    id=$(printf '%s' "${k#TOKEN_}" | tr 'A-Z_' 'a-z-')
+    [ -n "$OP_VAULT" ] || die "the Secret on $BRANCH has $k, which the cluster does not have yet: rerun with the --op-vault that stored it"
+    v=$(op read --no-newline "op://$OP_VAULT/cartographer-$id/credential") || die "cannot read $k from op://$OP_VAULT/cartographer-$id/credential"
+    existing=$(EXISTING=$existing K=$k V=$v python3 -c 'import json,os; t=json.loads(os.environ["EXISTING"]); t[os.environ["K"]]=os.environ["V"]; print(json.dumps(t))')
+    echo "existing tokens: $k from 1Password"
+  done
+  unset v
 fi
 
 TOKEN=$(openssl rand -hex 32)
@@ -203,8 +225,9 @@ printf '%s\n' "$values" | grep -q "^    $KEY: ENC\[" || die "$KEY is missing fro
 if $READ_ONLY; then what="read-only user $USER_ID"; else what="user $USER_ID of team $TEAM"; fi
 git add "$CONFIGMAP" "$SECRET"
 git commit -q -m "chore(operations): Cartographer $what" -m "Added with agent-mem-experiments scripts/cartographer-add-user.sh."
-trap - ERR
+trap - ERR; HINT=
 echo "committed on branch $BRANCH in $FLEET"
+$OPEN_PR || echo "add more users, then push $BRANCH and open one pull request"
 
 if $OPEN_PR; then
   git push -q -u origin "$BRANCH"
