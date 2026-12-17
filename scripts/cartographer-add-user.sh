@@ -10,7 +10,8 @@
 # With CARTOGRAPHER_ADMIN_TOKEN set it also creates the map team-<team> of a new team.
 #
 # The token is never committed in clear, printed to a log or passed on a command line:
-# it goes to --token-file, or to the clipboard, or (last resort) to the terminal.
+# it goes to 1Password (--op-vault), or to --token-file, or to the clipboard, or (last resort)
+# to the terminal.
 #
 # Details and the manual steps: docs/enrollment.md.
 
@@ -27,12 +28,14 @@ KB=gs-memory
 
 usage() {
   cat <<EOF
-Usage: $0 --fleet DIR --user ID (--team SLUG | --read-only) [--token-file PATH] [--pr]
+Usage: $0 --fleet DIR --user ID (--team SLUG | --read-only) [--op-vault VAULT | --token-file PATH] [--pr]
 
   --fleet DIR        clone of giantswarm/workload-clusters-fleet (clean working tree)
   --user ID          user id, lowercase kebab-case (jane, jane-doe)
   --team SLUG        the user's team (octopus); added to the team list when new
   --read-only        the user reads the whole KB and writes nothing (no team)
+  --op-vault VAULT   store the new token in 1Password: an API Credential item
+                     cartographer-<id> in VAULT, token in the field credential
   --token-file PATH  write the new token to PATH (mode 0600, must not exist)
   --pr               push the branch and open the pull request with gh
 
@@ -47,7 +50,7 @@ EOF
 die() { echo "error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || die "$1 is required"; }
 
-FLEET= USER_ID= TEAM= READ_ONLY=false TOKEN_FILE= OPEN_PR=false
+FLEET= USER_ID= TEAM= READ_ONLY=false TOKEN_FILE= OP_VAULT= OPEN_PR=false
 while [ $# -gt 0 ]; do
   case $1 in
     --fleet) FLEET=${2:?}; shift 2 ;;
@@ -55,6 +58,7 @@ while [ $# -gt 0 ]; do
     --team) TEAM=${2:?}; shift 2 ;;
     --read-only) READ_ONLY=true; shift ;;
     --token-file) TOKEN_FILE=${2:?}; shift 2 ;;
+    --op-vault) OP_VAULT=${2:?}; shift 2 ;;
     --pr) OPEN_PR=true; shift ;;
     -h|--help) usage 0 ;;
     *) echo "unknown argument: $1" >&2; usage ;;
@@ -67,8 +71,16 @@ else [ -n "$TEAM" ] || die "give --team SLUG, or --read-only"; fi
 [[ $USER_ID =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die "user id must match ^[a-z][a-z0-9-]*$"
 [ -z "$TEAM" ] || [[ $TEAM =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "team must be lowercase kebab-case"
 [ -z "$TOKEN_FILE" ] || [ ! -e "$TOKEN_FILE" ] || die "$TOKEN_FILE already exists"
+[ -z "$TOKEN_FILE" ] || [ -z "$OP_VAULT" ] || die "give --op-vault or --token-file, not both"
 for t in git sops gpg openssl python3; do need "$t"; done
 ! $OPEN_PR || need gh
+OP_ITEM=cartographer-$USER_ID
+if [ -n "$OP_VAULT" ]; then
+  need op; need jq
+  # Fail before any change: a token that cannot be stored is lost.
+  op vault get "$OP_VAULT" >/dev/null || die "cannot open the 1Password vault $OP_VAULT (signed in?)"
+  ! op item get "$OP_ITEM" --vault "$OP_VAULT" >/dev/null 2>&1 || die "1Password item $OP_ITEM already exists in $OP_VAULT"
+fi
 
 FLEET=$(cd "$FLEET" && pwd)
 cd "$FLEET"
@@ -229,7 +241,24 @@ if $TEAM_ADDED; then
 fi
 
 # --- hand the token over --------------------------------------------------------------
-if [ -n "$TOKEN_FILE" ]; then
+OP_REF="op://$OP_VAULT/$OP_ITEM/credential"
+stored=false
+if [ -n "$OP_VAULT" ]; then
+  # The token goes to op on stdin, in the item template, never on a command line.
+  if printf %s "$TOKEN" | jq -Rs --arg t "$OP_ITEM" --arg u "$USER_ID" --arg h "$CARTOGRAPHER_URL" \
+       '{title: $t, category: "API_CREDENTIAL", fields: [
+          {id: "credential", type: "CONCEALED", value: .},
+          {id: "username", type: "STRING", value: $u},
+          {id: "hostname", type: "STRING", value: $h}]}' \
+     | op item create --vault "$OP_VAULT" - >/dev/null; then
+    stored=true
+    echo "token for $USER_ID: stored in 1Password as $OP_REF"
+  else
+    echo "warning: op item create failed; handing the token over another way" >&2
+  fi
+fi
+if $stored; then :
+elif [ -n "$TOKEN_FILE" ]; then
   (umask 077; printf '%s\n' "$TOKEN" > "$TOKEN_FILE")
   echo "token for $USER_ID: written to $TOKEN_FILE"
 elif command -v pbcopy >/dev/null; then printf '%s' "$TOKEN" | pbcopy; echo "token for $USER_ID: copied to the clipboard"
@@ -238,4 +267,9 @@ elif command -v xclip >/dev/null; then printf '%s' "$TOKEN" | xclip -selection c
 elif [ -w /dev/tty ]; then printf 'token for %s (shown once): %s\n' "$USER_ID" "$TOKEN" > /dev/tty
 else die "no way to hand over the token: rerun with --token-file"; fi
 unset TOKEN
-echo "Put it into a 1Password item shared with $USER_ID. It works once the pull request is merged and Cartographer restarted."
+if $stored; then
+  echo "Give $USER_ID access to the item, and the reference $OP_REF for step 3 of docs/user-guide.md."
+else
+  echo "Put it into a 1Password item shared with $USER_ID."
+fi
+echo "The token works once the pull request is merged and Cartographer restarted."
