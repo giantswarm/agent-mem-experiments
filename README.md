@@ -4,18 +4,19 @@
 # agent-mem-experiments
 
 A proof of concept of shared memory for coding agents (Claude Code, Claude Desktop,
-Gemini) across Giant Swarm teams. It runs two candidate servers side by side on the
-`operations` workload cluster of `gazelle` and fills both with the same screened sample
-of the private `giantswarm/agent-memory` repository:
+Gemini) across Giant Swarm teams. It started with two candidate servers on the
+`operations` workload cluster of `gazelle`. Since 2026-12-10 it continues with
+Cartographer, plus qmd for semantic search; agentmemory is
+[turned off](https://github.com/giantswarm/workload-clusters-fleet/pull/2490).
 
 | Component | What it is | Endpoint |
 |---|---|---|
-| [agentmemory](https://github.com/rohitg00/agentmemory) 0.9.35 | Memory server: captures sessions through hooks, recalls with hybrid search (BM25 + OpenAI embeddings + graph), team feed | `https://agentmemory.operations.awsprod.gigantic.io/agentmemory` |
 | [Cartographer](https://github.com/BeppeTemp/cartographer) v0.31.0 | Git-backed OKF markdown wiki served over MCP, with per-map write roles | `https://cartographer.operations.awsprod.gigantic.io/mcp/routed` |
 | [qmd](https://github.com/tobi/qmd) 2.9.0 | Read-only semantic search (BM25 + OpenAI embeddings) over the Cartographer KB, over MCP | `https://qmd.operations.awsprod.gigantic.io/mcp` |
+| [agentmemory](https://github.com/rohitg00/agentmemory) 0.9.35 | Memory server with hybrid search over captured sessions | off |
 
 This is an experiment, not a supported app. No company content lives in this public
-repository: the sample is fetched on a laptop and written straight to the servers.
+repository: the import runs on a laptop and writes straight to the server or its KB.
 
 ```
 Dockerfile                        server image: agentmemory 0.9.35, iii 0.25.1, state + http workers; qmd 2.9.0
@@ -35,31 +36,28 @@ docs/chart-conventions.md         how the chart is laid out and the platform rul
 
 CI publishes the chart and the image to `gsoci.azurecr.io` (the chart's `appVersion` is
 the image tag). [workload-clusters-fleet](https://github.com/giantswarm/workload-clusters-fleet)
-installs it twice on `gazelle/operations` with Flux, each release enabling one component:
+installs it three times on `gazelle/operations` with Flux, one release per component:
 
-- release `agentmemory`, `agentmemory.enabled: true`, Secret `agentmemory`
-  (`AGENTMEMORY_SECRET`, `OPENAI_API_KEY`);
+- release `agentmemory`, now with `agentmemory.enabled: false`, so it runs no pod. Its
+  Secret `agentmemory` stays, as qmd reads `OPENAI_API_KEY` from it;
 - release `cartographer`, `cartographer.enabled: true`, Secrets `cartographer-tokens`
   (`TOKEN_<ID>` per user) and `cartographer-credentials` (`default.ssh`, `known_hosts`,
   `audit.key`);
 - release `qmd`, `qmd.enabled: true`, Secrets `qmd-git` (read-only deploy key), `agentmemory`
   (`OPENAI_API_KEY`) and `cartographer-tokens` (the API keys the gateway checks).
 
-The Secrets are SOPS-encrypted in the fleet repository. Both servers sit behind the
+The Secrets are SOPS-encrypted in the fleet repository. Cartographer and qmd sit behind the
 `giantswarm-default` Envoy Gateway (HTTPRoute, TLS at the gateway) and accept traffic only
 from it; every request needs a bearer token.
 
 Both pods pass Pod Security Standards "restricted", run as UID 1000 with a read-only root
 filesystem, one replica with `Recreate` on a 5 Gi volume.
 
-### agentmemory
+### agentmemory (off)
 
-The pod runs `iii compose` in the foreground with the `state` and `http` workers baked into
-the image (no worker downloads at start) and Valkey as a native sidecar on loopback.
-OpenAI provides the LLM (`gpt-5.6-luna`) and 1536-dimension embeddings
-(`text-embedding-3-small`); Gemini is still selectable in the values. One server-wide
-team scope (`TEAM_ID=gs-ai-test`). One shared bearer secret for everyone: agentmemory has no
-per-user tokens; `agentId` tells writers apart.
+The data PVC is kept, so `agentmemory.enabled: true` in the fleet values brings the server
+back with its memories. The chart, the image and `scripts/agentmemory-smoke-test.sh` still
+support it.
 
 ### Cartographer
 
@@ -71,16 +69,15 @@ Maps mirror the source areas; teams are flat because a map is a top-level direct
 
 | Map | Writers |
 |---|---|
-| `company` | puja, admin |
 | `topics` | everyone |
-| `team-honeybadger` | lukasz, admin |
-| `team-bumblebee` | dominik, admin |
-| `team-planeteers` | puja, admin |
-| `team-cabbage` | admin |
+| `team-<slug>` | the members of that team |
+| `company`, `people`, `customer-*`, maps of closed teams | users with the map in their `writeMaps` |
 
-Everyone reads the whole KB. Users and teams are values (`cartographer.auth.users`,
-`cartographer.auth.teams`, set in workload-clusters-fleet); a new user needs a
-`TOKEN_<ID>` key and a restart, see [Enrolling Cartographer users](docs/enrollment.md).
+Admins write every map, and everyone reads the whole KB. The current users, teams and
+`writeMaps` are values (`cartographer.auth`) in
+[workload-clusters-fleet](https://github.com/giantswarm/workload-clusters-fleet/blob/main/management-clusters/gazelle/organizations/giantswarm-production/workload-clusters/operations/apps/agent-mem-experiments/cartographer-configmap.yaml);
+a new user needs a `TOKEN_<ID>` key and a restart, see
+[Enrolling Cartographer users](docs/enrollment.md).
 `log_append` (the session log) needs whole-KB access, so it is refused for non-admin tokens;
 that is expected in this PoC.
 
@@ -106,59 +103,20 @@ Cartographer token in an `x-api-key` header. See [qmd](docs/qmd.md).
 2. **Fleet.** Merge the workload-clusters-fleet pull request with the HelmReleases and the
    SOPS Secrets. Check both pods are ready on `gazelle/operations`.
 
-3. **Smoke test agentmemory.**
-
-   ```bash
-   AGENTMEMORY_URL=https://agentmemory.operations.awsprod.gigantic.io \
-   AGENTMEMORY_SECRET=... scripts/agentmemory-smoke-test.sh
-   ```
-
-4. **Import the sample** with [`scripts/import`](scripts/import/README.md): 33 screened files
-   from `company/`, `topics/` and `teams/`; nothing from `customers/` or `people/`. To migrate
-   all of agent-memory into Cartographer instead, see its
+3. **Import the sample** with [`scripts/import`](scripts/import/README.md): 33 screened files
+   from `company/`, `topics/` and `teams/`; nothing from `customers/` or `people/`. Skip its
+   agentmemory step. To migrate all of agent-memory into Cartographer instead, see its
    [full migration](scripts/import/README.md#full-migration).
 
 ## Connecting your agent (testers)
 
-You get two secrets privately: the agentmemory secret (shared) and your own Cartographer
-token. Keep both in 1Password; never commit them or paste them into a chat. Admins create
-the token as described in [Enrolling Cartographer users](docs/enrollment.md).
+You get your own Cartographer token privately; qmd uses the same one. Keep it in 1Password;
+never commit it or paste it into a chat. Admins create the token as described in
+[Enrolling Cartographer users](docs/enrollment.md).
 
 To connect Cartographer and qmd, follow the [user guide](docs/user-guide.md). It keeps your
 token out of `~/.claude.json`: 1Password holds it, and a local cache file keeps a copy for up
 to 12 hours. [How it works](docs/how-it-works.md) shows how the parts work together.
-
-### agentmemory
-
-**Claude Code** (0.9.35 plugin). Stop any local agentmemory daemon first, then:
-
-```
-/plugin marketplace add rohitg00/agentmemory
-/plugin install agentmemory
-```
-
-When the plugin asks for its settings:
-
-- server URL: `https://agentmemory.operations.awsprod.gigantic.io`
-- server secret: the agentmemory secret (kept in the system credential store)
-
-**Claude Desktop.** Add to `claude_desktop_config.json` (Settings → Developer → Edit Config):
-
-```json
-{
-  "mcpServers": {
-    "agentmemory": {
-      "command": "npx",
-      "args": ["-y", "@agentmemory/mcp@0.9.35"],
-      "env": {
-        "AGENTMEMORY_URL": "https://agentmemory.operations.awsprod.gigantic.io",
-        "AGENTMEMORY_SECRET": "<agentmemory secret>",
-        "AGENTMEMORY_FORCE_PROXY": "1"
-      }
-    }
-  }
-}
-```
 
 ### Cartographer
 
@@ -188,14 +146,14 @@ so use a local stdio bridge (not yet tested):
 ### What to try
 
 - Ask your agent about something in the sample (Kyverno PSS and debug pods, Flux multi-tenancy,
-  muster workflows) and check which server answers better.
-- Save a fact from your session: in agentmemory through the hooks or `memory_save`; in
-  Cartographer into your team's map or `topics`. Try writing to another team's map: it must be
-  refused.
+  muster workflows), once with Cartographer and once with qmd, and check which search
+  answers better.
+- Save a fact from your session into your team's map or `topics`. Try writing to another
+  team's map: it must be refused.
 - Note what was useful, what was noise and what was missing.
 
 ## Development
 
 See [docs/chart-conventions.md](docs/chart-conventions.md). After changing `values.yaml`,
 regenerate `values.schema.json` and the chart README with pre-commit
-(`pre-commit run -a`). `ci/ci-values.yaml` renders both components for the CI checks.
+(`pre-commit run -a`). `ci/ci-values.yaml` renders the components for the CI checks.
